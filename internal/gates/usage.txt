@@ -1,0 +1,33 @@
+Usage: go-gates check [--root DIR] [--base REF] [--all] [--race] [--integration] [--no-test]
+                     [--repo-lint CMD]... [--ci-only NAME]... [--ci-source FILE]... [--config-date DATE]
+                     [--waive LIST] [--added-only]
+
+Deterministic quality gates for a Go change. They cost no model tokens.
+
+  --root DIR         project root (default: current directory)
+  --base REF         compare against the merge base with REF instead of HEAD
+  --all              check every package (./...) instead of the changed ones
+  --race             run tests with the race detector
+  --integration      also run tests tagged "integration"
+  --no-test          skip the test gate
+  --repo-lint CMD    a check the project's CI runs and that can run here, run from --root.
+                     It must pass. Repeat it for each such check.
+  --ci-only NAME     a check the project's CI runs and that cannot run here. It is printed as
+                     NOT RUN and counted in the summary, never as a pass. Repeatable.
+  --ci-source FILE   a CI file the checks were read from. With --config-date, warns when FILE
+                     changed after that date, since the recorded checks may be stale.
+  --config-date D    the date (YYYY-MM-DD) the project's checks were recorded
+  --waive LIST       comma-separated style codes (S7), golangci linters (gochecknoglobals), or
+                     golangci-lint for the whole gate, that the project recorded as its
+                     convention. A waived gate warns.
+  --added-only       with --base, report style findings only on added lines
+
+Each gate prints its first 40 lines. The full output of every gate is kept in the log file named
+in the summary. Gates, in order: format, vet, project checks, golangci-lint, style rules, tests.
+
+golangci-lint uses the project's config, else the user's ~/.config/agent-skills/golangci.yml
+(or $AGENT_SKILLS_CONFIG_DIR/golangci.yml), else the kit's default, never golangci's bare
+defaults. The output names which. Without --all it reports only findings on lines the change
+adds or edits.
+
+Exit: 0 when no gate failed, 1 when one did, 2 on a usage error such as an unknown --base ref.

@@ -1,0 +1,259 @@
+package gates
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"slices"
+	"strings"
+
+	"github.com/fascari/go-gates/internal/gitdiff"
+)
+
+const (
+	exitOK     = 0
+	exitFailed = 1
+	exitUsage  = 2
+)
+
+type (
+	Assets struct {
+		KitGolangci string
+		StyleGreps  string
+	}
+
+	Env struct {
+		Assets Assets
+		Stdout io.Writer
+		Stderr io.Writer
+	}
+
+	checker struct {
+		opts   options
+		assets Assets
+		root   string
+		repo   gitdiff.Repo
+		files  []string
+		pkgs   []string
+		rep    *report
+	}
+)
+
+// Run returns 0 when no gate failed, 1 when one did and 2 on a usage error, where no gate ran.
+func Run(ctx context.Context, args []string, env Env) int {
+	opts, err := parseOptions(args, env.Stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		return exitOK
+	}
+	if err != nil {
+		return usageFailure(env.Stderr, err)
+	}
+	c := &checker{
+		opts:   opts,
+		assets: env.Assets,
+	}
+	if err := c.prepare(ctx); err != nil {
+		return usageFailure(env.Stderr, err)
+	}
+	if !opts.all && len(c.files) == 0 {
+		_, _ = fmt.Fprintln(env.Stdout, "go-gates: no changed Go files, nothing to check (use --all for the whole module)")
+		return exitOK
+	}
+	rep, err := newReport(env.Stdout)
+	if err != nil {
+		return usageFailure(env.Stderr, err)
+	}
+	defer func() {
+		_ = rep.close()
+	}()
+	c.rep = rep
+	c.runGates(ctx)
+	return c.exitCode()
+}
+
+func usageFailure(errOut io.Writer, err error) int {
+	_, _ = fmt.Fprintln(errOut, err)
+	return exitUsage
+}
+
+func (c *checker) prepare(ctx context.Context) error {
+	absolute, err := filepath.Abs(c.opts.root)
+	if err != nil {
+		return fmt.Errorf("cannot use --root %s: %w", c.opts.root, err)
+	}
+	root, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return fmt.Errorf("cannot use --root %s: %w", c.opts.root, err)
+	}
+	c.root = root
+	c.repo = gitdiff.Open(root)
+	if err := c.requireModule(); err != nil {
+		return err
+	}
+	if c.opts.addedOnly && c.opts.base == "" {
+		return errors.New("--added-only needs --base")
+	}
+	if c.opts.base != "" {
+		if err := c.repo.CheckBase(ctx, c.opts.base); err != nil {
+			return fmt.Errorf("go-gates: --base %w", err)
+		}
+	}
+	return c.scope(ctx)
+}
+
+func (c *checker) requireModule() error {
+	_, err := os.Stat(filepath.Join(c.root, "go.mod"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("no go.mod in %s; not a Go module root", c.root)
+	}
+	if err != nil {
+		return fmt.Errorf("reading go.mod in %s: %w", c.root, err)
+	}
+	return c.refuseOwnModule()
+}
+
+// With go run -C the working directory is the tool's own module, so a forgotten --root would
+// gate the tool itself and say nothing.
+func (c *checker) refuseOwnModule() error {
+	info, ok := debug.ReadBuildInfo()
+	if !ok || c.opts.rootGiven {
+		return nil
+	}
+	gomod, err := os.ReadFile(filepath.Join(c.root, "go.mod"))
+	if err != nil {
+		return nil
+	}
+	for line := range strings.SplitSeq(string(gomod), "\n") {
+		if strings.TrimSpace(line) == "module "+info.Main.Path {
+			return errors.New("pass --root: the default . is the module of go-gates itself")
+		}
+	}
+	return nil
+}
+
+func (c *checker) scope(ctx context.Context) error {
+	if c.opts.all {
+		c.pkgs = []string{"./..."}
+		return nil
+	}
+	names, err := c.repo.ChangedFiles(ctx, c.opts.base)
+	if err != nil {
+		return fmt.Errorf("go-gates: %w", err)
+	}
+	c.files = existingGoFiles(c.root, names)
+	c.pkgs = packagesOf(c.files)
+	return nil
+}
+
+func (c *checker) runGates(ctx context.Context) {
+	c.rep.printf("== go-gates :: %s :: %d package scope(s) ==\n", filepath.Base(c.root), len(c.pkgs))
+	c.formatGate(ctx)
+	c.vetGate(ctx)
+	c.projectChecks(ctx)
+	c.golangciGate(ctx)
+	c.styleGate(ctx)
+	c.testGate(ctx)
+	c.rep.summary()
+}
+
+func (c *checker) exitCode() int {
+	if c.rep.failed > 0 {
+		return exitFailed
+	}
+	return exitOK
+}
+
+func (c *checker) formatGate(ctx context.Context) {
+	const title = "format (gofmt)"
+	args := []string{"-l", "."}
+	if !c.opts.all {
+		args = slices.Concat([]string{"-l"}, c.files)
+	}
+	out, err := c.capture(ctx, "gofmt", args...)
+	out = dropVendor(out)
+	if out == "" && err == nil {
+		c.rep.pass(title)
+		return
+	}
+	c.rep.fail(title, withError(out, err))
+}
+
+func dropVendor(output string) string {
+	var kept []string
+	lines := strings.SplitSeq(output, "\n")
+	for line := range lines {
+		if !strings.HasPrefix(line, "vendor/") {
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
+func (c *checker) vetGate(ctx context.Context) {
+	out, err := c.capture(ctx, "go", slices.Concat([]string{"vet"}, c.pkgs)...)
+	if err != nil {
+		c.rep.fail("vet", withError(out, err))
+		return
+	}
+	c.rep.pass("vet")
+}
+
+func (c *checker) projectChecks(ctx context.Context) {
+	if len(c.opts.repoLints) == 0 {
+		c.rep.skip("project checks: none recorded, so what the CI runs is unknown, run /setup-go-skills")
+	}
+	for _, command := range c.opts.repoLints {
+		title := "project check: " + command
+		out, err := c.capture(ctx, "bash", "-c", command)
+		if err != nil {
+			c.rep.fail(title, withError(out, err))
+			continue
+		}
+		c.rep.pass(title)
+	}
+	for _, name := range c.opts.ciOnly {
+		c.rep.notRunInCI(name)
+	}
+	c.warnStaleCISources(ctx)
+}
+
+func (c *checker) warnStaleCISources(ctx context.Context) {
+	if c.opts.configDate == "" {
+		return
+	}
+	for _, source := range c.opts.ciSources {
+		changed, committed := c.repo.LastCommitDate(ctx, source)
+		if committed && changed > c.opts.configDate {
+			c.rep.warn(fmt.Sprintf(
+				"CI file %s changed on %s, after the checks were recorded on %s: rerun /setup-go-skills",
+				source, changed, c.opts.configDate,
+			))
+		}
+	}
+}
+
+func (c *checker) testGate(ctx context.Context) {
+	if c.opts.noTest {
+		c.rep.skip("tests (--no-test)")
+		return
+	}
+	args := []string{"test", "-count=1", "-timeout=120s"}
+	if c.opts.race {
+		args = append(args, "-race")
+	}
+	if c.opts.integration {
+		args = append(args, "-tags", "integration")
+	}
+	out, err := c.capture(ctx, "go", slices.Concat(args, c.pkgs)...)
+	if err != nil {
+		c.rep.fail("tests", withError(out, err))
+		return
+	}
+	c.rep.pass("tests")
+}
