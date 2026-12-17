@@ -1,0 +1,30 @@
+[tools]
+go = "1.27.5"
+golangci-lint = "2.15.0"
+
+[env]
+GOWORK = "off"
+
+[tasks.test]
+description = "Run unit tests"
+run = "go test -race ./..."
+
+[tasks.lint]
+description = "Run linter"
+run = "golangci-lint run"
+
+[tasks.tidy]
+description = "Tidy dependencies"
+run = "go mod tidy"
+
+[tasks.build]
+description = "Build the binary"
+run = "go build -o bin/go-gates ./cmd/go-gates"
+
+[tasks.fmt]
+description = "Format code"
+run = "go fmt ./..."
+
+[tasks.gates]
+description = "Run go-gates on this repository"
+run = "go run ./cmd/go-gates check --root \"$PWD\" --all --race"
