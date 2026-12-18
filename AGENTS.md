@@ -10,3 +10,27 @@ Before writing Go, read the `## Go` section of `~/.config/agent-skills/repos/<ow
 - After changes: run `go-gates` with the config's CI checks and waivers before reporting done.
 - Review: run `review-change`, which uses `go-review` for Go standards.
 <!-- go-skills:end -->
+
+## go-gates project rules
+
+- go-gates only reads the project it analyzes. Never add code that edits, formats or tidies the analyzed files, or that rewrites its `go.mod`, `go.sum` or `go.work`. Child processes run with `-mod=readonly` and golangci-lint with `--fix=false`.
+- The end to end suite is the single file `cmd/go-gates/e2e_test.go`, behind `//go:build integration && unix`. Run it with `go test -race -tags integration ./...`. A second test file would need an underscore in its name, which the filename rule forbids.
+- `GO_GATES_OLDER_GO` is the `bin` directory of an older Go. Two e2e tests run only when it is set.
+- Gating this repository needs `--root "$PWD"`, because the default `.` is refused as the module of go-gates itself. Pass `--integration` so the analyzers read `e2e_test.go`.
+- Tasks, with mise: `mise run test`, `lint`, `gates`, `build`, `fmt`, `tidy`. The CI in `.github/workflows/ci.yml` is the source of truth for what must pass.
+- A new style rule is added in the `catalog()` of `internal/rules/rules.go` only, so the vet tool and the gate always agree. Document its code in the README table.
+- Help text lives in `usage.txt` files embedded with `go:embed`, never in a Go constant.
+
+### Package layout
+
+| Path | Role |
+|---|---|
+| `cmd/go-gates` | entry point, also the vet tool that `go vet` calls to run the analyzers |
+| `internal/cli` | command dispatch, `help`, `version` and `golangci-config` |
+| `internal/gates` | the `check` gates and their report |
+| `internal/gitdiff` | changed files and added lines from git |
+| `internal/rules` | the style rules as `go/analysis` analyzers |
+| `internal/ide` | the `ide` command, a JSON-RPC client for the IDE's MCP server |
+| `internal/arch` | the `arch` command, the service layout checks |
+| `internal/assets` | files embedded in the binary, such as the kit golangci config |
+| `testdata/fixtures` | projects the end to end tests run on |

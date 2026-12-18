@@ -27,4 +27,4 @@ run = "go fmt ./..."
 
 [tasks.gates]
 description = "Run go-gates on this repository"
-run = "go run ./cmd/go-gates check --root \"$PWD\" --all --race"
+run = "go run ./cmd/go-gates check --root \"$PWD\" --all --race --integration"

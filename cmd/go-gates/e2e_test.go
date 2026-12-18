@@ -1,12 +1,13 @@
-//go:build integration
+//go:build integration && unix
 
 package main
 
 import (
-	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -23,34 +24,64 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	stopDeadline = 2 * time.Second
+
+	widgetsOrigin = "git@example.com:acme/widgets.git"
+	widgetsConfig = "acme-widgets.md"
+	noConfigNote  = "config: none (run the setup-go-skills skill)"
+	nestedNote    = "config: not read, running inside a go-gates run"
+	flagsNote     = "config: not read, the check flags on the command line are used"
+	nestedEnv     = "GO_GATES_NESTED"
+	flagRepoLint  = "--repo-lint"
+	flagRoot      = "--root"
+	goSection     = "## Go\nGo version: 1.26\nCI checks:\n- echo first-check (CI: ci.yml:3)\n" +
+		"- CI only: image build (CI: ci.yml:9), needs the registry\n- echo second-check\n" +
+		"CI sources: ci.yml other.yml\nTest: go test ./...\nWaivers:\n" +
+		"- S7: hand-written doubles, per CODEOWNERS:24\n- golangci-lint: the lint is not under test, per lint.yml:2\n" +
+		"Updated: 2000-01-01\n"
+)
+
 var (
-	binary string
+	binary         string
+	emptyConfigDir string
 )
 
 type (
 	invocation struct {
 		root string
+		dir  string
 		args []string
 		env  []string
+	}
+
+	configFile struct {
+		dir  string
+		path string
 	}
 )
 
 func TestMain(m *testing.M) {
+	os.Exit(runSuite(m))
+}
+
+func runSuite(m *testing.M) int {
 	dir, err := os.MkdirTemp("", "go-gates-e2e.*")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		return
+		return 1
 	}
 	defer func() {
 		_ = os.RemoveAll(dir)
 	}()
 	binary = filepath.Join(dir, "go-gates")
+	emptyConfigDir = filepath.Join(dir, "empty-config")
 	out, err := exec.CommandContext(context.Background(), "go", "build", "-o", binary, ".").CombinedOutput()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "building go-gates: %v\n%s", err, out)
-		return
+		return 1
 	}
-	m.Run()
+	return m.Run()
 }
 
 func TestCheck_ShouldPassEveryGateOnACleanModule(t *testing.T) {
@@ -111,6 +142,31 @@ func TestCheck_ShouldStopWhenThereIsNoHistoryToDiff(t *testing.T) {
 	}
 }
 
+func TestCheck_ShouldStopWhenTheRootIsNotAGoModule(t *testing.T) {
+	out, exit := check(t, invocation{
+		root: t.TempDir(),
+		args: everything(),
+	})
+
+	require.Equal(t, 2, exit, out)
+	require.Contains(t, out, "no go.mod in ")
+	require.Contains(t, out, "; not a Go module root")
+}
+
+func TestCheck_ShouldFailTheFormatGateWhenAChangedFileIsNotFormatted(t *testing.T) {
+	root := newRepo(t, "1.26", nil)
+	writeFile(t, filepath.Join(root, "f.go"), "package x\n\nfunc  F( ) {}\n")
+
+	out, exit := check(t, invocation{
+		root: root,
+		args: lintless(),
+	})
+
+	require.Equal(t, 1, exit, out)
+	require.Contains(t, out, "FAIL     format (gofmt)")
+	require.Contains(t, out, "f.go")
+}
+
 func TestCheck_ShouldReportNothingToDoWhenNoGoFileChanged(t *testing.T) {
 	out, exit := check(t, invocation{
 		root: newRepo(t, "1.22", nil),
@@ -149,22 +205,60 @@ func TestCheck_ShouldNotChangeTheAnalyzedProject(t *testing.T) {
 			name:    "should leave the files as they were when GOFLAGS selects mod mode",
 			goflags: "-mod=mod",
 		},
+		{
+			name:    "should leave the files as they were when GOFLAGS selects mod mode with a double dash",
+			goflags: "--mod=mod",
+		},
+		{
+			name:    "should leave the files as they were when GOFLAGS mixes other flags with a double dash mod mode",
+			goflags: "-v --mod=mod",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			root := newModule(t, "", nil)
+			root := moduleMissingARequirement(t)
 			before := snapshot(t, root)
 
-			out, exit := check(t, invocation{
+			out, _ := check(t, invocation{
 				root: root,
 				args: withoutLintAndTests(),
-				env:  []string{"GOFLAGS=" + tt.goflags},
+				env:  slices.Concat([]string{"GOFLAGS=" + tt.goflags}, offlineProxy(t)),
 			})
 
-			require.Equal(t, 0, exit, out)
-			require.Equal(t, before, snapshot(t, root))
+			require.Equal(t, before, snapshot(t, root), out)
 		})
 	}
+}
+
+func TestCheck_ShouldNotChangeTheProjectWhenTheGoEnvFileSelectsModMode(t *testing.T) {
+	envFile := filepath.Join(t.TempDir(), "env")
+	writeFile(t, envFile, "GOFLAGS=-mod=mod\n")
+	root := moduleMissingARequirement(t)
+	before := snapshot(t, root)
+
+	out, _ := check(t, invocation{
+		root: root,
+		args: withoutLintAndTests(),
+		env:  slices.Concat([]string{"GOFLAGS=", "GOENV=" + envFile}, offlineProxy(t)),
+	})
+
+	require.Equal(t, before, snapshot(t, root), out)
+}
+
+func TestCheck_ShouldNotChangeAWorkspaceWhenGoflagsSelectsModMode(t *testing.T) {
+	root := newModule(t, "1.26", map[string]string{
+		"go.work": "go 1.26\n\nuse .\n",
+	})
+	before := snapshot(t, root)
+
+	out, exit := check(t, invocation{
+		root: root,
+		args: withoutLintAndTests(),
+		env:  []string{"GOFLAGS=-mod=mod"},
+	})
+
+	require.Equal(t, 0, exit, out)
+	require.Equal(t, before, snapshot(t, root))
 }
 
 func TestCheck_ShouldFailWhenTheProjectToolchainIsUnavailable(t *testing.T) {
@@ -199,6 +293,30 @@ func TestCheck_ShouldRunTheAnalyzersUnderAnOlderGo(t *testing.T) {
 
 	require.Contains(t, out, "PASS     vet")
 	require.Contains(t, out, "WARN  S18  goroutine.go:8")
+}
+
+func TestGoRun_ShouldRunTheChecksWithTheGoTheUserHad(t *testing.T) {
+	olderGo := os.Getenv("GO_GATES_OLDER_GO")
+	if olderGo == "" {
+		t.Skip("GO_GATES_OLDER_GO is not set")
+	}
+	userGo := filepath.Join(olderGo, "go")
+	versionCmd := exec.CommandContext(t.Context(), userGo, "env", "GOVERSION")
+	versionCmd.Dir = t.TempDir()
+	version, err := versionCmd.Output()
+	require.NoError(t, err)
+	args := goRunArgs(checkArgs(flagRoot, copyFixture(t, "clean"), "--all", "--no-test", "--waive", "golangci-lint",
+		flagRepoLint, "go version; exit 1")...)
+	cmd := exec.CommandContext(t.Context(), userGo, args...)
+	cmd.Env = slices.Concat(os.Environ(), isolatedConfig(), []string{
+		"PATH=" + olderGo + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"GOTOOLCHAIN=auto",
+		"GOROOT=",
+	})
+
+	out, _ := cmd.CombinedOutput()
+
+	require.Contains(t, string(out), "go version "+strings.TrimSpace(string(version)))
 }
 
 func TestCheck_ShouldGradeEachFixture(t *testing.T) {
@@ -400,6 +518,81 @@ func TestCheck_ShouldApplyTheUserConfigInPlaceOfTheKit(t *testing.T) {
 	require.Contains(t, out, "FAIL     lint (golangci-lint, user config)")
 }
 
+func TestCheck_ShouldFailWhenTheProjectGolangciConfigIsBroken(t *testing.T) {
+	requireGolangci(t)
+	root := changedRepo(t)
+	writeFile(t, filepath.Join(root, ".golangci.yml"), "version: \"2\"\nlinters: [\n")
+
+	out, exit := check(t, invocation{
+		root: root,
+		args: untested(),
+		env:  userConfigDir(t.TempDir()),
+	})
+
+	require.Equal(t, 1, exit, out)
+	require.Contains(t, out, "FAIL     lint (golangci-lint)")
+	require.Contains(t, out, "reading the golangci-lint config")
+	require.NotContains(t, out, "kit config")
+}
+
+func TestCheck_ShouldNotRewriteSourceWhenTheProjectConfigAsksForFixes(t *testing.T) {
+	requireGolangci(t)
+	root := changedRepo(t)
+	writeFile(t, filepath.Join(root, ".golangci.yml"),
+		"version: \"2\"\nlinters:\n  default: none\nformatters:\n  enable:\n    - gofmt\nissues:\n  fix: true\n")
+	source := "package x\n\nfunc F( ) {}\n"
+	writeFile(t, filepath.Join(root, "f.go"), source)
+
+	out, exit := check(t, invocation{
+		root: root,
+		args: untested(),
+		env:  userConfigDir(t.TempDir()),
+	})
+
+	require.Equal(t, 1, exit, out)
+	require.Contains(t, out, "FAIL     lint (golangci-lint, project config)")
+	got, err := os.ReadFile(filepath.Join(root, "f.go"))
+	require.NoError(t, err)
+	require.Equal(t, source, string(got))
+}
+
+func TestCheck_ShouldNotChangeGoModWhenTheProjectConfigAsksToDownloadModules(t *testing.T) {
+	requireGolangci(t)
+	root := moduleMissingARequirement(t)
+	writeFile(t, filepath.Join(root, ".golangci.yml"), "version: \"2\"\nrun:\n  modules-download-mode: mod\n")
+	before := snapshot(t, root)
+
+	out, _ := check(t, invocation{
+		root: root,
+		args: everything(untested()...),
+		env:  slices.Concat(userConfigDir(t.TempDir()), offlineProxy(t)),
+	})
+
+	require.Equal(t, before, snapshot(t, root), out)
+}
+
+func TestCheck_ShouldWriteNoReportFileWhenTheProjectConfigNamesOne(t *testing.T) {
+	requireGolangci(t)
+	root := newModule(t, "1.26", map[string]string{
+		"global.go": "package x\n\nvar Global = 1\n",
+		".golangci.yml": "version: \"2\"\nlinters:\n  default: none\n  enable:\n    - gochecknoglobals\n" +
+			"output:\n  formats:\n    text:\n      path: stdout\n    json:\n      path: report.json\n" +
+			"    checkstyle:\n      path: report.xml\n    sarif:\n      path: report.sarif\n",
+	})
+	before := snapshot(t, root)
+
+	out, exit := check(t, invocation{
+		root: root,
+		args: everything(untested()...),
+		env:  userConfigDir(t.TempDir()),
+	})
+
+	require.Equal(t, 1, exit, out)
+	require.Contains(t, out, "FAIL     lint (golangci-lint, project config)")
+	require.Contains(t, out, "global.go:3")
+	require.Equal(t, before, snapshot(t, root), out)
+}
+
 func TestCheck_ShouldWarnWhenTheProjectWaivedGolangci(t *testing.T) {
 	requireGolangci(t)
 	root := copyFixture(t, "clean")
@@ -453,41 +646,23 @@ func TestCheck_ShouldEnforceTheKitRulesTheGoVersionAllows(t *testing.T) {
 		"x_test.go": "package x\n\nimport (\n\t\"context\"\n\t\"testing\"\n\t\"time\"\n)\n\n" +
 			"func TestX(t *testing.T) {\n\t_ = context.Background()\n\ttime.Sleep(time.Millisecond)\n}\n",
 	}
-	tests := []struct {
-		name      string
-		goVersion string
-		want      []string
-		deny      []string
-	}{
-		{
-			name:      "should catch the kit rules when go.mod allows them",
-			goVersion: "1.26",
-			want: []string{
-				`(?m)^\s+pointer_helper\.go:\d+:\d+: filename-format`,
-				`(?m)^\s+pointer_helper\.go:\d+:\d+: deep-exit: calls to os\.Exit`,
-				`call of ptr\(x\) can be simplified to new\(x\) \(modernize\)`,
-				`could be replaced by t\.Context\(\) .*\(usetesting\)`,
-				"x_test\\.go:\\d+:\\d+: use of `time\\.Sleep` forbidden",
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			out, _ := check(t, invocation{
-				root: newModule(t, tt.goVersion, files),
-				args: everything(untested()...),
-				env:  userConfigDir(t.TempDir()),
-			})
 
-			detail := withLog(t, out)
-			require.Contains(t, detail, "golangci-lint, kit config")
-			for _, pattern := range tt.want {
-				require.Regexp(t, pattern, detail)
-			}
-			for _, pattern := range tt.deny {
-				require.NotRegexp(t, pattern, detail)
-			}
-		})
+	out, _ := check(t, invocation{
+		root: newModule(t, "1.26", files),
+		args: everything(untested()...),
+		env:  userConfigDir(t.TempDir()),
+	})
+
+	detail := withLog(t, out)
+	require.Contains(t, detail, "golangci-lint, kit config")
+	for _, pattern := range []string{
+		`(?m)^\s+pointer_helper\.go:\d+:\d+: filename-format`,
+		`(?m)^\s+pointer_helper\.go:\d+:\d+: deep-exit: calls to os\.Exit`,
+		`call of ptr\(x\) can be simplified to new\(x\) \(modernize\)`,
+		`could be replaced by t\.Context\(\) .*\(usetesting\)`,
+		"x_test\\.go:\\d+:\\d+: use of `time\\.Sleep` forbidden",
+	} {
+		require.Regexp(t, pattern, detail)
 	}
 }
 
@@ -500,7 +675,7 @@ func TestCheck_ShouldHonorTheProjectChecks(t *testing.T) {
 	}{
 		{
 			name:     "should fail when a project check fails",
-			args:     []string{"--repo-lint", "echo broken; exit 3"},
+			args:     []string{flagRepoLint, "echo broken; exit 3"},
 			wantExit: 1,
 			wantOutput: []string{
 				"FAIL     project check: echo broken; exit 3\n           broken",
@@ -508,7 +683,7 @@ func TestCheck_ShouldHonorTheProjectChecks(t *testing.T) {
 		},
 		{
 			name:     "should report a check as not run when it runs only in CI",
-			args:     []string{"--repo-lint", "true", "--ci-only", "image build"},
+			args:     []string{flagRepoLint, "true", "--ci-only", "image build"},
 			wantExit: 0,
 			wantOutput: []string{
 				"PASS     project check: true",
@@ -539,44 +714,435 @@ func TestCheck_ShouldHonorTheProjectChecks(t *testing.T) {
 	}
 }
 
+func TestCheck_ShouldRunWhatTheRepoConfigRecords(t *testing.T) {
+	cfg := writeRepoConfig(t, widgetsConfig, goSection+"\n## Branch\nName: x\n")
+
+	out, exit := checkWithConfig(t, repoWithOrigin(t, widgetsOrigin), cfg)
+
+	require.Equal(t, 0, exit, out)
+	require.Equal(t, "config: "+cfg.path, strings.Split(out, "\n")[1])
+	for _, want := range []string{
+		"PASS     project check: echo first-check\n",
+		"PASS     project check: echo second-check\n",
+		"NOT RUN  CI check: image build (runs only in CI)",
+		"1 CI-only check(s) not run",
+	} {
+		require.Contains(t, out, want)
+	}
+	require.Regexp(t, `WARN     CI file ci\.yml changed on \d{4}-\d{2}-\d{2}, after the checks were recorded on 2000-01-01`, out)
+	require.NotContains(t, out, "CI file other.yml changed")
+}
+
+func TestCheck_ShouldApplyTheWaiversOfTheRepoConfig(t *testing.T) {
+	root := copyFixture(t, "analyzers")
+	withOrigin(t, root, widgetsOrigin)
+	cfg := writeRepoConfig(t, widgetsConfig, "## Go\nWaivers:\n- S15: nested appends are the convention, per x.go:1\n")
+
+	waived, _ := checkWithConfig(t, root, cfg, "--all")
+	direct, _ := checkWithConfig(t, root, cfg, "--all", "--no-config")
+
+	require.Contains(t, waived, "WARN  S15  modern.go:15  nested append; use slices.Concat (waived by the project)")
+	require.NotContains(t, direct, "waived by the project")
+}
+
+func TestCheck_ShouldKeepTheOtherSectionsOutOfTheRepoConfig(t *testing.T) {
+	cfg := writeRepoConfig(t, widgetsConfig, "## Go\nCI checks:\n- echo only-check (CI: ci.yml:1)\nWaivers: none\n"+
+		"Updated: 2999-01-01\n\n## Branch\nCI checks:\n- echo leaked\nWaivers:\n- S7: leaked\n")
+
+	out, _ := checkWithConfig(t, repoWithOrigin(t, widgetsOrigin), cfg)
+
+	require.Contains(t, out, "PASS     project check: echo only-check\n")
+	require.NotContains(t, out, "leaked")
+}
+
+func TestCheck_ShouldSayThereIsNoConfigWhenNoFileApplies(t *testing.T) {
+	tests := []struct {
+		name   string
+		origin string
+	}{
+		{
+			name:   "should say so when no file is named after the origin",
+			origin: "git@example.com:acme/gadgets.git",
+		},
+		{
+			name:   "should say so when the repository has no origin",
+			origin: "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := writeRepoConfig(t, widgetsConfig, goSection)
+
+			out, _ := checkWithConfig(t, repoWithOrigin(t, tt.origin), cfg)
+
+			require.Equal(t, noConfigNote, strings.Split(out, "\n")[1])
+			require.Contains(t, out, "SKIPPED  project checks: none recorded")
+			require.NotContains(t, out, "echo first-check")
+		})
+	}
+}
+
+func TestCheck_ShouldFindTheConfigOfAnHTTPSOrigin(t *testing.T) {
+	cfg := writeRepoConfig(t, widgetsConfig, goSection)
+
+	out, _ := checkWithConfig(t, repoWithOrigin(t, "https://example.com/acme/widgets.git"), cfg)
+
+	require.Equal(t, "config: "+cfg.path, strings.Split(out, "\n")[1])
+}
+
+func TestCheck_ShouldSayWhenTheConfigHasNoGoSection(t *testing.T) {
+	cfg := writeRepoConfig(t, widgetsConfig, "## Branch\nName: x\n")
+
+	out, _ := checkWithConfig(t, repoWithOrigin(t, widgetsOrigin), cfg)
+
+	want := "config: none (" + cfg.path + " has no ## Go section, run the setup-go-skills skill)"
+	require.Equal(t, want, strings.Split(out, "\n")[1])
+	require.Contains(t, out, "SKIPPED  project checks: none recorded")
+}
+
+func TestCheck_ShouldReadTheConfigFromTheHomeDirectoryByDefault(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, ".config", "agent-skills", "repos", widgetsConfig)
+	writeFile(t, path, goSection)
+
+	out, _ := check(t, invocation{
+		root: repoWithOrigin(t, widgetsOrigin),
+		args: untested(),
+		env:  []string{"HOME=" + home, "AGENT_SKILLS_CONFIG_DIR="},
+	})
+
+	require.Equal(t, "config: "+path, strings.Split(out, "\n")[1])
+	require.Contains(t, out, "PASS     project check: echo first-check\n")
+}
+
+func TestCheck_ShouldReadTheFileNamedByTheConfigFlag(t *testing.T) {
+	cfg := writeRepoConfig(t, "custom.md", "## Go\nCI checks:\n- echo from-custom\n")
+
+	out, _ := checkWithConfig(t, repoWithOrigin(t, widgetsOrigin), cfg, "--config", cfg.path)
+
+	require.Equal(t, "config: "+cfg.path, strings.Split(out, "\n")[1])
+	require.Contains(t, out, "PASS     project check: echo from-custom\n")
+}
+
+func TestCheck_ShouldStopWhenTheConfigFlagNamesNoFile(t *testing.T) {
+	cfg := writeRepoConfig(t, widgetsConfig, goSection)
+	tests := []struct {
+		name string
+		path string
+	}{
+		{
+			name: "should stop when the path does not exist",
+			path: filepath.Join(cfg.dir, "nope.md"),
+		},
+		{
+			name: "should stop when the path is a directory",
+			path: filepath.Join(cfg.dir, "repos"),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, exit := checkWithConfig(t, repoWithOrigin(t, widgetsOrigin), cfg, "--config", tt.path)
+
+			require.Equal(t, 2, exit, out)
+			require.Contains(t, out, "go-gates: --config "+tt.path+" is not a file")
+			require.NotContains(t, out, "PASS")
+		})
+	}
+}
+
+func TestCheck_ShouldNameTheConfigFlagPathAsAbsoluteWhateverTheWorkingDirectory(t *testing.T) {
+	cfg := writeRepoConfig(t, "custom.md", "## Go\nCI checks:\n- echo from-custom\n")
+	want, err := filepath.EvalSymlinks(cfg.path)
+	require.NoError(t, err)
+
+	out, exit := check(t, invocation{
+		root: repoWithOrigin(t, widgetsOrigin),
+		dir:  filepath.Dir(cfg.path),
+		args: untested("--config", "custom.md"),
+	})
+
+	require.Equal(t, 0, exit, out)
+	require.Equal(t, "config: "+want, strings.Split(out, "\n")[1])
+}
+
+func TestCheck_ShouldStopWhenTheConfigFileCannotBeRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads files whatever their mode")
+	}
+	cfg := writeRepoConfig(t, widgetsConfig, goSection)
+	require.NoError(t, os.Chmod(cfg.path, 0o000))
+
+	out, exit := checkWithConfig(t, repoWithOrigin(t, widgetsOrigin), cfg, "--config", cfg.path)
+
+	require.Equal(t, 2, exit, out)
+	require.Contains(t, out, "go-gates: reading "+cfg.path)
+	require.NotContains(t, out, "PASS")
+}
+
+func TestCheck_ShouldStopWhenTheConfigFlagIsCombinedWithWhatReplacesIt(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{
+			name: "should stop when --no-config is present",
+			args: []string{"--no-config"},
+		},
+		{
+			name: "should stop when a check flag is present",
+			args: []string{flagRepoLint, "true"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := writeRepoConfig(t, widgetsConfig, goSection)
+			args := slices.Concat([]string{"--config", cfg.path}, tt.args)
+
+			out, exit := checkWithConfig(t, repoWithOrigin(t, widgetsOrigin), cfg, args...)
+
+			require.Equal(t, 2, exit, out)
+			require.Contains(t, out, "go-gates: --config cannot be combined with")
+			require.NotContains(t, out, "PASS")
+		})
+	}
+}
+
+func TestCheck_ShouldStopWhenARecordedCheckHoldsAPlaceholder(t *testing.T) {
+	cfg := writeRepoConfig(t, widgetsConfig,
+		"## Go\nCI checks:\n- echo ok (CI: ci.yml:1)\n- tools/check.sh ./<service>/... (CI: ci.yml:2)\nUpdated: 2999-01-01\n")
+
+	out, exit := checkWithConfig(t, repoWithOrigin(t, widgetsOrigin), cfg)
+
+	require.Equal(t, 2, exit, out)
+	require.Contains(t, out, "go-gates: "+cfg.path+" records a check with a placeholder, which cannot run as written: "+
+		"tools/check.sh ./<service>/...")
+	require.Contains(t, out, "rerun the setup-go-skills skill")
+	require.Contains(t, out, "or pass --repo-lint")
+	require.NotContains(t, out, "PASS")
+	require.NotContains(t, out, "FAIL")
+}
+
+func TestCheck_ShouldRunWhenACheckFlagTakesThePlaceOfAPlaceholderConfig(t *testing.T) {
+	cfg := writeRepoConfig(t, widgetsConfig, "## Go\nCI checks:\n- tools/check.sh ./<service>/...\n")
+
+	out, exit := checkWithConfig(t, repoWithOrigin(t, widgetsOrigin), cfg, flagRepoLint, "true", "--waive", "golangci-lint")
+
+	require.Equal(t, 0, exit, out)
+	require.Contains(t, out, "PASS     project check: true\n")
+}
+
+func TestCheck_ShouldRunARecordedCheckThatRedirectsItsInput(t *testing.T) {
+	cfg := writeRepoConfig(t, widgetsConfig,
+		"## Go\nCI checks:\n- cat < /dev/null > /dev/null (CI: ci.yml:1)\nWaivers:\n- golangci-lint: not under test\n")
+
+	out, exit := checkWithConfig(t, repoWithOrigin(t, widgetsOrigin), cfg)
+
+	require.Equal(t, 0, exit, out)
+	require.Contains(t, out, "PASS     project check: cat < /dev/null > /dev/null\n")
+}
+
+func TestCheck_ShouldIgnoreTheConfigWithNoConfig(t *testing.T) {
+	cfg := writeRepoConfig(t, widgetsConfig, goSection)
+
+	out, _ := checkWithConfig(t, repoWithOrigin(t, widgetsOrigin), cfg, "--no-config")
+
+	require.Equal(t, "config: none (--no-config)", strings.Split(out, "\n")[1])
+	require.NotContains(t, out, "echo first-check")
+}
+
+func TestCheck_ShouldNotReadTheConfigWhenACheckFlagIsGiven(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{
+			name: "should not read it when --repo-lint is given",
+			args: []string{flagRepoLint, "echo explicit"},
+		},
+		{
+			name: "should not read it when --ci-only is given",
+			args: []string{"--ci-only", "explicit deploy"},
+		},
+		{
+			name: "should not read it when --ci-source is given",
+			args: []string{"--ci-source", "ci.yml"},
+		},
+		{
+			name: "should not read it when --config-date is given",
+			args: []string{"--config-date", "2999-01-01"},
+		},
+		{
+			name: "should not read it when --waive is given",
+			args: []string{"--waive", "S7"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := writeRepoConfig(t, widgetsConfig, goSection)
+
+			out, _ := checkWithConfig(t, repoWithOrigin(t, widgetsOrigin), cfg, tt.args...)
+
+			require.Equal(t, flagsNote, strings.Split(out, "\n")[1])
+			require.NotContains(t, out, "echo first-check")
+			require.NotContains(t, out, "image build")
+		})
+	}
+}
+
+func TestCheck_ShouldNotReadTheConfigInsideAGoGatesRun(t *testing.T) {
+	cfg := writeRepoConfig(t, widgetsConfig, goSection)
+
+	out, _ := check(t, invocation{
+		root: repoWithOrigin(t, widgetsOrigin),
+		args: untested(),
+		env:  slices.Concat(userConfigDir(cfg.dir), []string{nestedEnv + "=1"}),
+	})
+
+	require.Equal(t, nestedNote, strings.Split(out, "\n")[1])
+	require.NotContains(t, out, "echo first-check")
+}
+
+func TestCheck_ShouldReadTheConfigWhenTheNestedVariableIsNotOn(t *testing.T) {
+	cfg := writeRepoConfig(t, widgetsConfig, goSection)
+
+	out, _ := check(t, invocation{
+		root: repoWithOrigin(t, widgetsOrigin),
+		args: untested(),
+		env:  slices.Concat(userConfigDir(cfg.dir), []string{nestedEnv + "=0"}),
+	})
+
+	require.Equal(t, "config: "+cfg.path, strings.Split(out, "\n")[1])
+}
+
+func TestCheck_ShouldReadTheConfigFlagInsideAGoGatesRun(t *testing.T) {
+	cfg := writeRepoConfig(t, "custom.md", "## Go\nCI checks:\n- echo from-custom\n")
+
+	out, _ := check(t, invocation{
+		root: repoWithOrigin(t, widgetsOrigin),
+		args: untested("--config", cfg.path),
+		env:  []string{nestedEnv + "=1"},
+	})
+
+	require.Equal(t, "config: "+cfg.path, strings.Split(out, "\n")[1])
+	require.Contains(t, out, "PASS     project check: echo from-custom\n")
+}
+
+func TestCheck_ShouldMarkTheProcessesItStartsAsNested(t *testing.T) {
+	out, exit := check(t, invocation{
+		root: copyFixture(t, "clean"),
+		args: withoutLintAndTests(flagRepoLint, `test "$`+nestedEnv+`" = 1`),
+	})
+
+	require.Equal(t, 0, exit, out)
+	require.Contains(t, out, `PASS     project check: test "$`+nestedEnv+`" = 1`)
+}
+
+func TestCheck_ShouldNotLoopWhenARecordedCheckRunsGoGatesOnTheSameProject(t *testing.T) {
+	root := copyFixture(t, "clean")
+	withOrigin(t, root, widgetsOrigin)
+	nestedRun := `"` + binary + `" check --root "$PWD" --all --no-test | grep -q '` + nestedNote + `'`
+	cfg := writeRepoConfig(t, widgetsConfig, "## Go\nCI checks:\n- "+nestedRun+"\nWaivers:\n- golangci-lint: not under test\n")
+
+	out, exit := checkWithConfig(t, root, cfg, "--all")
+
+	require.Equal(t, 0, exit, out)
+	require.Contains(t, out, "PASS     project check: "+nestedRun)
+}
+
 func TestCheck_ShouldStopTheGatesWhenTerminated(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	args := withoutLintAndTests("--repo-lint", "sleep 30 & echo $! > "+pidFile+"; wait")
-	root := []string{"--root", copyFixture(t, "clean")}
-	cmd := exec.CommandContext(t.Context(), binary, checkArgs(slices.Concat(root, args)...)...)
-	stdout, err := cmd.StdoutPipe()
-	require.NoError(t, err)
+
+	out, exit := terminated(t, "sleep 30 & echo $! > "+pidFile+"; wait", pidFile)
+
+	require.NotEqual(t, 0, exit)
+	require.Contains(t, out, "go-gates: interrupted")
+	require.NotContains(t, out, "style rules")
+	requireStopped(t, pidFile)
+}
+
+func TestCheck_ShouldLetAProjectCheckCleanUpWhenTerminated(t *testing.T) {
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "pid")
+	marker := filepath.Join(dir, "cleaned")
+	script := "trap 'echo done > " + marker + "; exit 0' TERM; sleep 30 & echo $! > " + pidFile + "; wait"
+
+	out, exit := terminated(t, script, pidFile)
+
+	require.NotEqual(t, 0, exit)
+	require.Contains(t, out, "go-gates: interrupted")
+	require.FileExists(t, marker)
+	requireStopped(t, pidFile)
+}
+
+func TestCheck_ShouldKillAProjectCheckThatIgnoresTermination(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	script := "trap '' TERM; sleep 30 & echo $! > " + pidFile + "; wait"
+
+	out, exit := terminated(t, script, pidFile)
+
+	require.NotEqual(t, 0, exit)
+	require.Contains(t, out, "go-gates: interrupted")
+	requireStopped(t, pidFile)
+}
+
+func TestCheck_ShouldQuitAtOnceOnASecondInterrupt(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	script := "trap '' TERM; sleep 30 & echo $! > " + pidFile + "; wait"
+	args := slices.Concat([]string{flagRoot, copyFixture(t, "clean")}, withoutLintAndTests(flagRepoLint, script))
+	cmd := exec.CommandContext(t.Context(), binary, checkArgs(args...)...)
+	cmd.Env = slices.Concat(os.Environ(), isolatedConfig())
 	require.NoError(t, cmd.Start())
-	lines := bufio.NewScanner(stdout)
-	for lines.Scan() && !strings.HasPrefix(lines.Text(), "PASS     vet") {
-		continue
-	}
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		_ = cmd.Wait()
+	}()
 	require.Eventually(t, func() bool {
 		_, err := os.Stat(pidFile)
 		return err == nil
 	}, 10*time.Second, 50*time.Millisecond)
+	t.Cleanup(func() {
+		content, err := os.ReadFile(pidFile)
+		require.NoError(t, err)
+		pid, err := strconv.Atoi(strings.TrimSpace(string(content)))
+		require.NoError(t, err)
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	})
 
-	require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
-	var rest strings.Builder
-	for lines.Scan() {
-		rest.WriteString(lines.Text() + "\n")
-	}
-	waitErr := cmd.Wait()
-
-	require.NotEqual(t, 0, exitCode(t, waitErr))
-	require.Contains(t, rest.String(), "go-gates: interrupted")
-	require.NotContains(t, rest.String(), "style rules")
-	require.False(t, isRunning(t, pidFile))
+	require.Eventually(t, func() bool {
+		_ = cmd.Process.Signal(syscall.SIGINT)
+		select {
+		case <-exited:
+			return true
+		default:
+			return false
+		}
+	}, stopDeadline, 100*time.Millisecond, "the process is still running after repeated interrupts")
 }
 
 func TestGoRun_ShouldRefuseToGateItsOwnModule(t *testing.T) {
-	args := slices.Concat([]string{"run", "-C", filepath.Join("..", ".."), "./cmd/go-gates"},
-		checkArgs(everything(untested()...)...))
+	args := goRunArgs(checkArgs(everything(untested()...)...)...)
+	cmd := exec.CommandContext(t.Context(), "go", args...)
+	cmd.Env = slices.Concat(os.Environ(), isolatedConfig())
 
-	out, err := exec.CommandContext(t.Context(), "go", args...).CombinedOutput()
+	out, err := cmd.CombinedOutput()
 
 	require.Error(t, err)
 	require.Contains(t, string(out), "pass --root")
+}
+
+func TestGoRun_ShouldNameTheRealExitCodeOfTheProgram(t *testing.T) {
+	args := goRunArgs(checkArgs(flagRoot, newRepo(t, "1.26", nil), "--base", "origin/does-not-exist")...)
+	cmd := exec.CommandContext(t.Context(), "go", args...)
+	cmd.Env = slices.Concat(os.Environ(), isolatedConfig())
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+
+	err := cmd.Run()
+
+	require.Equal(t, 1, exitCode(t, err))
+	require.Contains(t, stderr.String(), "--base origin/does-not-exist is not a commit")
+	require.Contains(t, stderr.String(), "exit status 2")
 }
 
 func TestGolangciConfig_ShouldPrintTheKitConfig(t *testing.T) {
@@ -588,10 +1154,35 @@ func TestGolangciConfig_ShouldPrintTheKitConfig(t *testing.T) {
 
 func check(t *testing.T, in invocation) (string, int) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), binary, checkArgs(slices.Concat([]string{"--root", in.root}, in.args)...)...)
-	cmd.Env = slices.Concat(os.Environ(), gitIsolation(), in.env)
+	cmd := exec.CommandContext(t.Context(), binary, checkArgs(slices.Concat([]string{flagRoot, in.root}, in.args)...)...)
+	cmd.Dir = in.dir
+	cmd.Env = slices.Concat(os.Environ(), gitIsolation(), isolatedConfig(), in.env)
 	out, err := cmd.CombinedOutput()
 	return string(out), exitCode(t, err)
+}
+
+func isolatedConfig() []string {
+	return slices.Concat(userConfigDir(emptyConfigDir), []string{nestedEnv + "="})
+}
+
+func terminated(t *testing.T, script, pidFile string) (string, int) {
+	t.Helper()
+	root := []string{flagRoot, copyFixture(t, "clean")}
+	args := withoutLintAndTests(flagRepoLint, script)
+	cmd := exec.CommandContext(t.Context(), binary, checkArgs(slices.Concat(root, args)...)...)
+	cmd.Env = slices.Concat(os.Environ(), isolatedConfig())
+	stdout, err := cmd.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, cmd.Start())
+	require.Eventually(t, func() bool {
+		_, err := os.Stat(pidFile)
+		return err == nil
+	}, 10*time.Second, 50*time.Millisecond)
+
+	require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
+	out, err := io.ReadAll(stdout)
+	require.NoError(t, err)
+	return string(out), exitCode(t, cmd.Wait())
 }
 
 func exitCode(t *testing.T, err error) int {
@@ -601,6 +1192,10 @@ func exitCode(t *testing.T, err error) int {
 	}
 	require.NoError(t, err)
 	return 0
+}
+
+func goRunArgs(args ...string) []string {
+	return slices.Concat([]string{"run", "-C", filepath.Join("..", ".."), "./cmd/go-gates"}, args)
 }
 
 func checkArgs(args ...string) []string {
@@ -629,6 +1224,13 @@ func withoutLintAndTests(args ...string) []string {
 
 func userConfigDir(dir string) []string {
 	return []string{"AGENT_SKILLS_CONFIG_DIR=" + dir}
+}
+
+func goEnv(t *testing.T, name string) string {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), "go", "env", name).Output()
+	require.NoError(t, err)
+	return strings.TrimSpace(string(out))
 }
 
 func requireGolangci(t *testing.T) {
@@ -673,6 +1275,44 @@ func newRepo(t *testing.T, goVersion string, files map[string]string) string {
 	return root
 }
 
+func repoWithOrigin(t *testing.T, origin string) string {
+	t.Helper()
+	root := newRepo(t, "1.26", map[string]string{
+		"ci.yml": "steps: []\n",
+	})
+	writeFile(t, filepath.Join(root, "f.go"), "package x\n\nfunc F() {}\n")
+	if origin != "" {
+		withOrigin(t, root, origin)
+	}
+	return root
+}
+
+func withOrigin(t *testing.T, root, url string) {
+	t.Helper()
+	git(t, root, "init", "-q", "-b", "main")
+	git(t, root, "remote", "add", "origin", url)
+}
+
+func writeRepoConfig(t *testing.T, name, text string) configFile {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "repos", name)
+	writeFile(t, path, text)
+	return configFile{
+		dir:  dir,
+		path: path,
+	}
+}
+
+func checkWithConfig(t *testing.T, root string, cfg configFile, args ...string) (string, int) {
+	t.Helper()
+	return check(t, invocation{
+		root: root,
+		args: untested(args...),
+		env:  userConfigDir(cfg.dir),
+	})
+}
+
 func changedRepo(t *testing.T) string {
 	t.Helper()
 	root := newRepo(t, "1.26", nil)
@@ -709,6 +1349,21 @@ func snapshot(t *testing.T, root string) map[string]string {
 	return files
 }
 
+func moduleMissingARequirement(t *testing.T) string {
+	t.Helper()
+	return newModule(t, "1.26", map[string]string{
+		"needs.go": "package x\n\nimport _ \"github.com/stretchr/testify/require\"\n",
+	})
+}
+
+func offlineProxy(t *testing.T) []string {
+	t.Helper()
+	return []string{
+		"GOPROXY=file://" + filepath.Join(goEnv(t, "GOMODCACHE"), "cache", "download"),
+		"GOSUMDB=off",
+	}
+}
+
 func writeFile(t *testing.T, path, text string) {
 	t.Helper()
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
@@ -724,11 +1379,27 @@ func withLog(t *testing.T, out string) string {
 	return out + string(log)
 }
 
-func isRunning(t *testing.T, pidFile string) bool {
+func requireStopped(t *testing.T, pidFile string) {
 	t.Helper()
 	content, err := os.ReadFile(pidFile)
 	require.NoError(t, err)
 	pid, err := strconv.Atoi(strings.TrimSpace(string(content)))
 	require.NoError(t, err)
-	return syscall.Kill(pid, 0) == nil
+
+	require.Eventually(t, func() bool {
+		return !isRunning(t, pid)
+	}, stopDeadline, 20*time.Millisecond, "process %d is still running", pid)
+}
+
+// A killed process whose parent died stays a zombie until init reaps it, and kill(pid, 0) still succeeds on a zombie.
+func isRunning(t *testing.T, pid int) bool {
+	t.Helper()
+	if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+		return false
+	}
+	state, err := exec.CommandContext(t.Context(), "ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		return false
+	}
+	return !strings.HasPrefix(strings.TrimSpace(string(state)), "Z")
 }
