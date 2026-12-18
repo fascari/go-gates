@@ -1,16 +1,14 @@
 package gates
 
 import (
-	"bufio"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-)
-
-const (
-	generatedHeaderLines = 5
 )
 
 func existingGoFiles(root string, names []string) []string {
@@ -59,7 +57,6 @@ func walkGoFiles(root string) ([]string, error) {
 	return files, err
 }
 
-// isSkippedDir mirrors what ./... skips, so every scope sees the same files.
 func isSkippedDir(path string) bool {
 	name := filepath.Base(path)
 	if slices.Contains([]string{"vendor", "testdata"}, name) || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
@@ -90,23 +87,13 @@ func hasGeneratedHeader(root, name string) bool {
 	defer func() {
 		_ = dir.Close()
 	}()
-	file, err := dir.Open(name)
+	src, err := dir.ReadFile(name)
 	if err != nil {
 		return false
 	}
-	defer func() {
-		_ = file.Close()
-	}()
-	scanner := bufio.NewScanner(file)
-	for range generatedHeaderLines {
-		if !scanner.Scan() {
-			return false
-		}
-		if strings.Contains(scanner.Text(), "Code generated") {
-			return true
-		}
-	}
-	return false
+	mode := parser.ParseComments | parser.PackageClauseOnly | parser.SkipObjectResolution
+	file, err := parser.ParseFile(token.NewFileSet(), name, src, mode)
+	return err == nil && ast.IsGenerated(file)
 }
 
 func packagesOf(files []string) []string {
