@@ -142,6 +142,17 @@ func TestCheck_ShouldReportNothingToDoWhenNoGoFileChanged(t *testing.T) {
 	require.Contains(t, out, "no changed Go files")
 }
 
+func TestCheck_ShouldPrintItsUsageOnStdout(t *testing.T) {
+	cmd := exec.CommandContext(t.Context(), binary, checkArgs("-h")...)
+	var stdout, stderr strings.Builder
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	require.NoError(t, cmd.Run())
+	require.Contains(t, stdout.String(), "Usage: go-gates check")
+	require.Empty(t, stderr.String())
+}
+
 func TestCheck_ShouldGateOnlyTheFilesDotDotDotReaches(t *testing.T) {
 	root := newModule(t, "1.26", map[string]string{
 		"testdata/bad.go": "package bad\nfunc  F( ) {}\n",

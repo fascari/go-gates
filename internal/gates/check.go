@@ -46,14 +46,15 @@ type (
 	}
 )
 
-// Run returns 0 when no gate failed, 1 when one did and 2 on a usage error, where no gate ran.
 func Run(ctx context.Context, args []string, env Env) int {
-	opts, err := parseOptions(args, env.Stderr)
+	opts, err := parseOptions(args)
 	if errors.Is(err, flag.ErrHelp) {
+		_, _ = fmt.Fprint(env.Stdout, usage)
 		return exitOK
 	}
 	if err != nil {
-		return usageFailure(env.Stderr, err)
+		_, _ = fmt.Fprintf(env.Stderr, "%v\n\n%s", err, usage)
+		return exitUsage
 	}
 	c := &checker{
 		opts:   opts,

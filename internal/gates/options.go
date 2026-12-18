@@ -42,13 +42,11 @@ func (l *stringList) Set(value string) error {
 	return nil
 }
 
-func parseOptions(args []string, errOut io.Writer) (options, error) {
+func parseOptions(args []string) (options, error) {
 	opts := options{}
 	flags := flag.NewFlagSet("go-gates check", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	flags.Usage = func() {
-		_, _ = fmt.Fprint(errOut, usage)
-	}
+	flags.Usage = func() {}
 	flags.StringVar(&opts.root, "root", ".", "")
 	flags.StringVar(&opts.base, "base", "", "")
 	flags.BoolVar(&opts.all, "all", false, "")

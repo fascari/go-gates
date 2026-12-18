@@ -1,8 +1,6 @@
 package gates
 
 import (
-	"bytes"
-	"flag"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -23,7 +21,7 @@ func TestParseOptions_ShouldCollectRepeatedFlagsAndWaivers(t *testing.T) {
 		"--no-test",
 	}
 
-	got, err := parseOptions(args, &bytes.Buffer{})
+	got, err := parseOptions(args)
 
 	require.NoError(t, err)
 	require.Equal(t, options{
@@ -59,18 +57,9 @@ func TestParseOptions_ShouldRejectInvalidArguments(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := parseOptions(tt.args, &bytes.Buffer{})
+			_, err := parseOptions(tt.args)
 
 			require.ErrorContains(t, err, tt.wantErr)
 		})
 	}
-}
-
-func TestParseOptions_ShouldPrintUsageOnHelp(t *testing.T) {
-	var out bytes.Buffer
-
-	_, err := parseOptions([]string{"-h"}, &out)
-
-	require.ErrorIs(t, err, flag.ErrHelp)
-	require.Contains(t, out.String(), "Usage: go-gates check")
 }
