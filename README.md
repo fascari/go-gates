@@ -42,7 +42,7 @@ mise run lint    # golangci-lint run
 mise run gates   # go-gates on this repository
 ```
 
-The end to end tests build the binary and run it on `testdata/fixtures`. They sit behind the `integration` build tag, so run them with `go test -race -tags integration ./...`, as the CI does.
+The end to end tests build the binary and run it on `testdata/fixtures`. They sit behind the `integration` build tag, so run them with `go test -race -tags integration ./...`, as the CI does. The tests that need golangci-lint skip when it is not installed. One test runs the analyzers under an older `go vet` than the Go release that built the binary: set `GO_GATES_OLDER_GO` to the `bin` directory of an older Go to run it.
 
 ## Layout
 
