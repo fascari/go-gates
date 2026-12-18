@@ -47,7 +47,7 @@ func TestChecker_GolangciArgs_ShouldScopeTheRun(t *testing.T) {
 
 			got := c.golangciArgs(tt.cfg)
 
-			require.Equal(t, slices.Concat([]string{"run"}, tt.wantFlags, c.pkgs), got)
+			require.Equal(t, slices.Concat([]string{"run", "--path-mode", "abs"}, tt.wantFlags, c.pkgs), got)
 		})
 	}
 }

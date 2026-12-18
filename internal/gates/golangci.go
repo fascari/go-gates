@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 )
 
 type (
@@ -36,6 +38,7 @@ func (c *checker) golangciGate(ctx context.Context) {
 	defer cfg.close()
 	title := "lint (golangci-lint, " + cfg.label + ")"
 	out, err := c.capture(ctx, "golangci-lint", c.golangciArgs(cfg)...)
+	out = strings.ReplaceAll(out, c.root+string(filepath.Separator), "")
 	switch {
 	case err == nil:
 		c.rep.pass(title)
@@ -47,7 +50,7 @@ func (c *checker) golangciGate(ctx context.Context) {
 }
 
 func (c *checker) golangciArgs(cfg golangciConfig) []string {
-	args := append([]string{"run"}, cfg.args...)
+	args := slices.Concat([]string{"run", "--path-mode", "abs"}, cfg.args)
 	linters := c.opts.waive.linters()
 	for _, linter := range linters {
 		args = append(args, "-D", linter)
@@ -58,7 +61,6 @@ func (c *checker) golangciArgs(cfg golangciConfig) []string {
 	return append(args, c.pkgs...)
 }
 
-// The label names the config in use, so a report never passes the kit default off as the project's rules.
 func (c *checker) selectGolangci(ctx context.Context) (golangciConfig, error) {
 	if _, err := c.capture(ctx, "golangci-lint", "config", "path"); err == nil {
 		return golangciConfig{

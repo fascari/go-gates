@@ -484,6 +484,60 @@ func TestCheck_ShouldLintOnlyWhatTheChangeAdds(t *testing.T) {
 	require.NotContains(t, detail, "old.go:3")
 }
 
+func TestCheck_ShouldEnforceTheKitRulesTheGoVersionAllows(t *testing.T) {
+	requireGolangci(t)
+	files := map[string]string{
+		"pointer_helper.go": "package x\n\nimport \"os\"\n\nfunc ptr[T any](v T) *T {\n\treturn &v\n}\n\n" +
+			"func Cfg() *int {\n\treturn ptr(30)\n}\n\nfunc Die() {\n\tos.Exit(1)\n}\n",
+		"x_test.go": "package x\n\nimport (\n\t\"context\"\n\t\"testing\"\n\t\"time\"\n)\n\n" +
+			"func TestX(t *testing.T) {\n\t_ = context.Background()\n\ttime.Sleep(time.Millisecond)\n}\n",
+	}
+	tests := []struct {
+		name      string
+		goVersion string
+		want      []string
+		deny      []string
+	}{
+		{
+			name:      "should catch the former style greps when go.mod allows them",
+			goVersion: "1.26",
+			want: []string{
+				`(?m)^\s+pointer_helper\.go:\d+:\d+: filename-format`,
+				`(?m)^\s+pointer_helper\.go:\d+:\d+: deep-exit: calls to os\.Exit`,
+				`call of ptr\(x\) can be simplified to new\(x\) \(modernize\)`,
+				`could be replaced by t\.Context\(\) .*\(usetesting\)`,
+				"x_test\\.go:\\d+:\\d+: use of `time\\.Sleep` forbidden",
+			},
+		},
+		{
+			name:      "should leave idioms alone when go.mod does not allow them",
+			goVersion: "1.21",
+			deny: []string{
+				`modernize`,
+				`usetesting`,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, _ := check(t, invocation{
+				root: newModule(t, tt.goVersion, files),
+				args: everything(untested()...),
+				env:  userConfigDir(t.TempDir()),
+			})
+
+			detail := withLog(t, out)
+			require.Contains(t, detail, "golangci-lint, kit config")
+			for _, pattern := range tt.want {
+				require.Regexp(t, pattern, detail)
+			}
+			for _, pattern := range tt.deny {
+				require.NotRegexp(t, pattern, detail)
+			}
+		})
+	}
+}
+
 func TestCheck_ShouldHonorTheProjectChecks(t *testing.T) {
 	tests := []struct {
 		name       string
