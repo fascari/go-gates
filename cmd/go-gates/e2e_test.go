@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -13,8 +14,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -682,6 +686,36 @@ func TestCheck_ShouldWarnWhenTheHistoryOfACIFileCannotBeRead(t *testing.T) {
 	require.Contains(t, out, "WARN     cannot tell when CI file ci.yml last changed")
 }
 
+func TestCheck_ShouldStopTheGatesWhenTerminated(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	args := withoutLintAndTests("--repo-lint", "sleep 30 & echo $! > "+pidFile+"; wait")
+	root := []string{"--root", copyFixture(t, "clean")}
+	cmd := exec.CommandContext(t.Context(), binary, checkArgs(slices.Concat(root, args)...)...)
+	stdout, err := cmd.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, cmd.Start())
+	lines := bufio.NewScanner(stdout)
+	for lines.Scan() && !strings.HasPrefix(lines.Text(), "PASS     vet") {
+		continue
+	}
+	require.Eventually(t, func() bool {
+		_, err := os.Stat(pidFile)
+		return err == nil
+	}, 10*time.Second, 50*time.Millisecond)
+
+	require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
+	var rest strings.Builder
+	for lines.Scan() {
+		rest.WriteString(lines.Text() + "\n")
+	}
+	waitErr := cmd.Wait()
+
+	require.NotEqual(t, 0, exitCode(t, waitErr))
+	require.Contains(t, rest.String(), "go-gates: interrupted")
+	require.NotContains(t, rest.String(), "style rules")
+	require.False(t, isRunning(t, pidFile))
+}
+
 func TestGoRun_ShouldNameTheRealExitCodeOnStderr(t *testing.T) {
 	args := checkArgs("--root", newRepo(t, "", nil), "--base", "origin/does-not-exist")
 	cmd := exec.CommandContext(t.Context(), "go", slices.Concat([]string{"run", "."}, args)...)
@@ -858,4 +892,13 @@ func findingCodes(out string) []string {
 	}
 	slices.Sort(found)
 	return slices.Compact(found)
+}
+
+func isRunning(t *testing.T, pidFile string) bool {
+	t.Helper()
+	content, err := os.ReadFile(pidFile)
+	require.NoError(t, err)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(content)))
+	require.NoError(t, err)
+	return syscall.Kill(pid, 0) == nil
 }

@@ -19,7 +19,7 @@ go install github.com/fascari/go-gates/cmd/go-gates@<version>
 | Code | Meaning |
 |---|---|
 | 0 | every gate passed |
-| 1 | at least one gate failed |
+| 1 | at least one gate failed, or the run was interrupted |
 | 2 | usage error, no gate ran |
 
 Without network and without a module cache the tool cannot build. Treat that as "not checked", never as a pass.

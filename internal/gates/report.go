@@ -76,6 +76,11 @@ func (r *report) notRunInCI(name string) {
 	r.printf("NOT RUN  CI check: %s (runs only in CI)\n", name)
 }
 
+func (r *report) interrupted() {
+	r.failed++
+	r.printf("go-gates: interrupted, the remaining gates did not run\n")
+}
+
 func (r *report) record(title, output string) {
 	_, _ = fmt.Fprintf(r.log, "== %s\n%s\n\n", title, output)
 }

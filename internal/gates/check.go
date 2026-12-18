@@ -172,12 +172,21 @@ func (c *checker) scope(ctx context.Context) error {
 
 func (c *checker) runGates(ctx context.Context) {
 	c.rep.printf("== go-gates :: %s :: %d package scope(s) ==\n", filepath.Base(c.root), len(c.pkgs))
-	c.formatGate(ctx)
-	c.vetGate(ctx)
-	c.projectChecks(ctx)
-	c.golangciGate(ctx)
-	c.styleGate(ctx)
-	c.testGate(ctx)
+	gates := []func(context.Context){
+		c.formatGate,
+		c.vetGate,
+		c.projectChecks,
+		c.golangciGate,
+		c.styleGate,
+		c.testGate,
+	}
+	for _, gate := range gates {
+		gate(ctx)
+		if ctx.Err() != nil {
+			c.rep.interrupted()
+			break
+		}
+	}
 	c.rep.summary()
 }
 
@@ -233,6 +242,9 @@ func (c *checker) projectChecks(ctx context.Context) {
 		c.rep.skip("project checks: none recorded, so what the CI runs is unknown, run /setup-go-skills")
 	}
 	for _, command := range c.opts.repoLints {
+		if ctx.Err() != nil {
+			return
+		}
 		title := "project check: " + command
 		out, err := c.capture(ctx, "bash", "-c", command)
 		if err != nil {

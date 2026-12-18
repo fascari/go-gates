@@ -6,17 +6,21 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 )
 
 const (
 	flagModMod      = "-mod=mod"
 	flagModReadonly = "-mod=readonly"
+	waitDelay       = 5 * time.Second
 )
 
 func (c *checker) command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: runs the commands the project's recorded config names
 	cmd.Dir = c.root
 	cmd.Env = childEnv(os.Environ())
+	cmd.WaitDelay = waitDelay
+	inOwnGroup(cmd)
 	return cmd
 }
 
@@ -25,8 +29,7 @@ func (c *checker) capture(ctx context.Context, name string, args ...string) (str
 	return strings.TrimRight(string(out), "\n"), err
 }
 
-// childEnv swaps -mod=mod in GOFLAGS for -mod=readonly, because -mod=mod lets go commands update
-// go.mod and go.sum. Any other GOFLAGS value, vendor mode included, is left as it is.
+// -mod=mod lets go commands rewrite the analyzed project's go.mod and go.sum.
 func childEnv(environ []string) []string {
 	const prefix = "GOFLAGS="
 	env := make([]string, 0, len(environ))

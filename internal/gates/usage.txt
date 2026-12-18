@@ -30,4 +30,5 @@ golangci-lint uses the project's config, else the user's ~/.config/agent-skills/
 defaults. The output names which. Without --all it reports only findings on lines the change
 adds or edits.
 
-Exit: 0 when no gate failed, 1 when one did, 2 on a usage error such as an unknown --base ref.
+Exit: 0 when no gate failed, 1 when one did or the run was interrupted (SIGINT or SIGTERM stops
+the running gate and its processes), 2 on a usage error such as an unknown --base ref.
