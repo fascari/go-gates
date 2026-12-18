@@ -55,7 +55,7 @@ go-gates version
 ```
 
 ```text
-go-gates v0.1.0 built with go1.27.5
+go-gates v0.1.1 built with go1.27.5
 ```
 
 ## help

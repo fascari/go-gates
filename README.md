@@ -22,13 +22,13 @@ Use it before you push, in CI, or as the "is it really done?" step for a coding 
 You need Go 1.27.5 or newer (an older Go downloads that version on first use), `git`, and optionally [`golangci-lint`](https://golangci-lint.run), without which the lint check is `SKIPPED`.
 
 ```bash
-go install github.com/fascari/go-gates/cmd/go-gates@v0.1.0
+go install github.com/fascari/go-gates/cmd/go-gates@v0.1.1
 ```
 
 Or run it without installing:
 
 ```bash
-go run github.com/fascari/go-gates/cmd/go-gates@v0.1.0 check
+go run github.com/fascari/go-gates/cmd/go-gates@v0.1.1 check
 ```
 
 ## Use
