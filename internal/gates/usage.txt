@@ -64,7 +64,7 @@ has vendor/modules.txt), and every report format but text goes to the null devic
 config asks for.
 
 The style rules have codes such as S1 and S15. A HARD finding fails the gate and a WARN finding
-does not. The README lists every code: https://github.com/fascari/go-gates#style-rules
+does not. Every code is listed in https://github.com/fascari/go-gates/blob/main/docs/rules.md
 
 Exit: 0 when no gate failed, 1 when one did or the run was interrupted (SIGINT or SIGTERM stops
 the running gate and its processes, and a second one ends go-gates at once), 2 on a usage error

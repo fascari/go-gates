@@ -12,4 +12,4 @@ Commands:
   help              print this text, also available as -h and --help
 
 Run go-gates <command> -h for the flags, the output and the exit codes of a command.
-The README explains what the gates and the style rules are: https://github.com/fascari/go-gates#readme
+The README explains what go-gates is for: https://github.com/fascari/go-gates#readme

@@ -1,0 +1,82 @@
+# check
+
+`go-gates check` runs the checks on a Go change, in this order: format (`gofmt`), `go vet`, project checks, `golangci-lint`, style rules, tests.
+
+```bash
+go-gates check --base origin/main --race
+```
+
+## What "the change" is
+
+By default, the Go files that differ from `HEAD`, uncommitted and untracked ones included. With `--base REF`, every Go file that differs from the merge base of `REF` and `HEAD`. With `--all`, the whole module.
+
+When the change has no Go file, `check` says so and exits 0 without running any check, unless you pass `--all`.
+
+## Flags
+
+| Flag | What it does |
+|---|---|
+| `--root DIR` | the project to check, which must hold a `go.mod` (default: the current directory) |
+| `--base REF` | compare against the merge base with `REF` instead of `HEAD` |
+| `--all` | check every package instead of the changed ones |
+| `--no-test` | skip the tests |
+| `--race` | run the tests with the race detector |
+| `--integration` | also run tests tagged `integration`, and read files with that tag in the style rules |
+| `--added-only` | with `--base`, report style findings only on added lines, for reviewing a pull request |
+| `--repo-lint CMD` | run a check your CI runs, with `bash`, from `--root`. It must pass |
+| `--ci-only NAME` | name a CI check that cannot run here. It is printed as `NOT RUN`, never as a pass |
+| `--ci-source FILE` | a CI file the recorded checks came from. If it changed after `--config-date`, `check` warns |
+| `--config-date DATE` | the date, as `YYYY-MM-DD`, the checks were recorded |
+| `--waive LIST` | style codes or linters your project chose not to follow. A waived check warns |
+| `--config FILE` | read the project's checks from `FILE` instead of the default path |
+| `--no-config` | read no config file |
+
+`--repo-lint`, `--ci-only`, `--ci-source`, `--config-date` and `--waive` take the place of the config file, so the file is not read when you pass any of them. `--config` cannot be combined with `--no-config` or with any of those five. `check` then exits 2 and says so.
+
+## Which lint config it uses
+
+The lint check uses your project's golangci-lint config, else `~/.config/agent-skills/golangci.yml` (or `$AGENT_SKILLS_CONFIG_DIR/golangci.yml`), else the config bundled in go-gates, which `go-gates golangci-config` prints. The output names which one ran. Without `--all`, lint reports only findings on lines the change adds or edits.
+
+## Files the style rules cannot read
+
+A file that a build constraint excludes, such as one tagged `integration`, is not read by the style rules. It is reported as `WARN SKIP`, so you know it was not checked. `--integration` includes those files.
+
+## The repo config
+
+`check` can read the checks your CI runs, the CI files, the waivers and the date they were recorded from the `## Go` section of `${AGENT_SKILLS_CONFIG_DIR:-$HOME/.config/agent-skills}/repos/<owner>-<repo>.md`. The `<owner>-<repo>` part comes from the `origin` remote, in any of the forms `git@host:owner/repo.git`, `ssh://git@host:22/owner/repo.git` and `https://host/owner/repo`, with or without `.git`. The [setup-go-skills skill](https://github.com/fascari/skills) writes the section. Only that section is read, up to the next `## ` heading:
+
+| Label | Becomes |
+|---|---|
+| `CI checks:` bullets | `- CI only: <name> (CI: file:line), <why>` is a `--ci-only`. Any other bullet, minus its trailing ` (CI: file:line)`, is a `--repo-lint` |
+| `CI sources:` | the `--ci-source` files, separated by spaces |
+| `Updated:` | the `--config-date` |
+| `Waivers:` bullets | the part before the first `:` is a `--waive`. `Waivers: none` means no waivers |
+
+The second line of the output, right after the header, says which file was used or why none was:
+
+| Second line | When |
+|---|---|
+| `config: <path>` | the file was read |
+| `config: none (run the setup-go-skills skill)` | there is no `origin` remote, or no file for it |
+| `config: none (<path> has no ## Go section, run the setup-go-skills skill)` | the file has no `## Go` section |
+| `config: none (--no-config)` | you passed `--no-config` |
+| `config: not read, the check flags on the command line are used` | you passed any of the five flags that take the place of the file |
+| `config: not read, running inside a go-gates run` | `check` was started by a go-gates run, which sets `GO_GATES_NESTED=1` for every process it starts, and no `--config` was given. Any other value of `GO_GATES_NESTED`, such as `0`, does not count |
+
+When no check is recorded, the project checks line stays `SKIPPED  project checks: none recorded`.
+
+A recorded check runs as written, so one that holds a placeholder such as `<service>` would be read by the shell as a redirect and prove nothing. `check` stops with exit 2 before any check, names the file and the command on stderr, and does not guess the service. Rerun the setup-go-skills skill so the file holds runnable commands, or pass `--repo-lint`. A `<` used as a redirect, as in `cmd < file`, is not a placeholder.
+
+The nested rule is what lets a repository record, as its own check, a command that runs go-gates on itself, as this one does: the nested run does not read the file again, so it cannot start itself forever. A `--config FILE` given on the command line is still read, because a recorded check does not pass one.
+
+## Output and logs
+
+Each check except the style rules prints its first 40 lines. The style rules print every finding. The full output of every check goes to the log file named in the last line, in the operating system's temp directory.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | no check failed, or the change has no Go file |
+| 1 | a check failed, or the run was interrupted |
+| 2 | usage error, such as an unknown `--base`, a root that is not a Go module, a `--config` that is not a file, or a recorded check with a placeholder |

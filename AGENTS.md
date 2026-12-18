@@ -18,7 +18,7 @@ Before writing Go, read the `## Go` section of `~/.config/agent-skills/repos/<ow
 - `GO_GATES_OLDER_GO` is the `bin` directory of an older Go. Two e2e tests run only when it is set.
 - Gating this repository needs `--root "$PWD"`, because the default `.` is refused as the module of go-gates itself. Pass `--integration` so the analyzers read `e2e_test.go`.
 - Tasks, with mise: `mise run test`, `lint`, `gates`, `build`, `fmt`, `tidy`. The CI in `.github/workflows/ci.yml` is the source of truth for what must pass.
-- A new style rule is added in the `catalog()` of `internal/rules/rules.go` only, so the vet tool and the gate always agree. Document its code in the README table.
+- A new style rule is added in the `catalog()` of `internal/rules/rules.go` only, so the vet tool and the gate always agree. Document its code in the table of `docs/rules.md`.
 - Help text lives in `usage.txt` files embedded with `go:embed`, never in a Go constant.
 
 ### Package layout
