@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
@@ -139,6 +140,11 @@ func (c *checker) refuseOwnModule() error {
 
 func (c *checker) scope(ctx context.Context) error {
 	if c.opts.all {
+		walked, err := walkGoFiles(c.root)
+		if err != nil {
+			return fmt.Errorf("go-gates: listing Go files: %w", err)
+		}
+		c.files = walked
 		c.pkgs = []string{"./..."}
 		return nil
 	}
@@ -171,28 +177,33 @@ func (c *checker) exitCode() int {
 
 func (c *checker) formatGate(ctx context.Context) {
 	const title = "format (gofmt)"
-	args := []string{"-l", "."}
-	if !c.opts.all {
-		args = slices.Concat([]string{"-l"}, c.files)
+	cmd := c.command(ctx, "gofmt", "-l", ".")
+	var stdout, stderr strings.Builder
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if _, isExit := errors.AsType[*exec.ExitError](err); err != nil && !isExit {
+		c.rep.fail(title, err.Error())
+		return
 	}
-	out, err := c.capture(ctx, "gofmt", args...)
-	out = dropVendor(out)
-	if out == "" && err == nil {
+	unformatted := gatedLines(stdout.String()+stderr.String(), c.files)
+	if len(unformatted) == 0 {
 		c.rep.pass(title)
 		return
 	}
-	c.rep.fail(title, withError(out, err))
+	c.rep.fail(title, strings.Join(unformatted, "\n"))
 }
 
-func dropVendor(output string) string {
+func gatedLines(output string, files []string) []string {
 	var kept []string
 	lines := strings.SplitSeq(output, "\n")
 	for line := range lines {
-		if !strings.HasPrefix(line, "vendor/") {
+		file, _, _ := strings.Cut(line, ":")
+		if slices.Contains(files, filepath.ToSlash(file)) {
 			kept = append(kept, line)
 		}
 	}
-	return strings.Join(kept, "\n")
+	return kept
 }
 
 func (c *checker) vetGate(ctx context.Context) {

@@ -110,6 +110,22 @@ func TestCheck_ShouldReportNothingToDoWhenNoGoFileChanged(t *testing.T) {
 	require.Contains(t, out, "no changed Go files")
 }
 
+func TestCheck_ShouldGateOnlyTheFilesDotDotDotReaches(t *testing.T) {
+	root := newModule(t, "1.26", map[string]string{
+		"testdata/bad.go": "package bad\nfunc  F( ) {}\n",
+		"nested/go.mod":   "module example.com/nested\n",
+		"nested/n.go":     "package nested\nfunc  G( ) {}\n",
+	})
+
+	out, exit := check(t, invocation{
+		root: root,
+		args: withoutLintAndTests(),
+	})
+
+	require.Equal(t, 0, exit, out)
+	require.Contains(t, out, "PASS     format (gofmt)")
+}
+
 func TestCheck_ShouldNotChangeTheAnalyzedProject(t *testing.T) {
 	tests := []struct {
 		name    string

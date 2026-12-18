@@ -35,9 +35,3 @@ func TestCountLevels_ShouldCountHardAndSoftFindings(t *testing.T) {
 		})
 	}
 }
-
-func TestDropVendor_ShouldRemoveVendoredPaths(t *testing.T) {
-	got := dropVendor("a.go\nvendor/x/y.go\nb.go")
-
-	require.Equal(t, "a.go\nb.go", got)
-}

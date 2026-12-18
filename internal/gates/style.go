@@ -8,12 +8,9 @@ import (
 )
 
 func (c *checker) styleGate(ctx context.Context) {
-	files, err := c.styleFiles()
-	if err != nil {
-		c.rep.fail("style rules", err.Error())
-		return
-	}
+	files := c.styleFiles()
 	var lines []string
+	var err error
 	if len(files) > 0 {
 		lines, err = c.findings(ctx, files)
 	}
@@ -31,22 +28,14 @@ func (c *checker) styleGate(ctx context.Context) {
 	c.rep.passWithFindings(title, details)
 }
 
-func (c *checker) styleFiles() ([]string, error) {
-	names := c.files
-	if c.opts.all {
-		walked, err := walkGoFiles(c.root)
-		if err != nil {
-			return nil, fmt.Errorf("listing Go files: %w", err)
-		}
-		names = walked
-	}
+func (c *checker) styleFiles() []string {
 	var files []string
-	for _, name := range names {
+	for _, name := range c.files {
 		if !isGenerated(c.root, name) {
 			files = append(files, name)
 		}
 	}
-	return files, nil
+	return files
 }
 
 func (c *checker) findings(ctx context.Context, files []string) ([]string, error) {
