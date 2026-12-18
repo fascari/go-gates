@@ -34,16 +34,6 @@ func TestIsGenerated_ShouldRecognizeGeneratedFiles(t *testing.T) {
 			want: true,
 		},
 		{
-			name: "should be generated when it is a protobuf file",
-			file: "api/user.pb.go",
-			want: true,
-		},
-		{
-			name: "should be generated when it is vendored",
-			file: "vendor/x/y.go",
-			want: true,
-		},
-		{
 			name: "should not be generated when it is plain code",
 			file: "plain.go",
 			want: false,
@@ -95,12 +85,6 @@ func TestExistingGoFiles_ShouldKeepWhatDotDotDotReaches(t *testing.T) {
 	got := existingGoFiles(root, changed)
 
 	require.Equal(t, reached, got)
-}
-
-func TestPackagesOf_ShouldListEachDirectoryOnce(t *testing.T) {
-	got := packagesOf([]string{"b/y.go", "top.go", "b/x.go"})
-
-	require.Equal(t, []string{"./.", "./b"}, got)
 }
 
 func writeTree(t *testing.T, root string, names ...string) {

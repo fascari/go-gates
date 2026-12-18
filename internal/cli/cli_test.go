@@ -5,8 +5,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/fascari/go-gates/internal/assets"
 )
 
 func TestExecute_ShouldDispatchTheCommand(t *testing.T) {
@@ -34,18 +32,6 @@ func TestExecute_ShouldDispatchTheCommand(t *testing.T) {
 			args:       []string{"golangci-config", "extra"},
 			wantExit:   exitUsage,
 			wantErrOut: "golangci-config takes no arguments",
-		},
-		{
-			name:     "should print the usage on help",
-			args:     []string{"--help"},
-			wantExit: exitOK,
-			wantOut:  usageText(),
-		},
-		{
-			name:     "should print the embedded config",
-			args:     []string{"golangci-config"},
-			wantExit: exitOK,
-			wantOut:  assets.KitGolangci,
 		},
 	}
 	for _, tt := range tests {

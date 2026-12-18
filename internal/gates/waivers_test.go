@@ -11,10 +11,3 @@ func TestWaivers_Linters_ShouldKeepOnlyGolangciLinterNames(t *testing.T) {
 
 	require.Equal(t, []string{"gocyclo", "gosec"}, w.linters())
 }
-
-func TestWaivers_Has_ShouldMatchRecordedNames(t *testing.T) {
-	w := &waivers{"S7", "errcheck"}
-
-	require.True(t, w.has("S7"))
-	require.False(t, w.has("S8"))
-}

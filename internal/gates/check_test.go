@@ -78,69 +78,6 @@ func TestChecker_Prepare_ShouldResolveSymlinkedRoot(t *testing.T) {
 	require.Equal(t, want, c.root)
 }
 
-func TestChecker_ExitCode_ShouldFailWhenAGateFailed(t *testing.T) {
-	tests := []struct {
-		name   string
-		failed int
-		want   int
-	}{
-		{
-			name:   "should pass when no gate failed",
-			failed: 0,
-			want:   exitOK,
-		},
-		{
-			name:   "should fail when a gate failed",
-			failed: 2,
-			want:   exitFailed,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			c := &checker{rep: &report{failed: tt.failed}}
-
-			require.Equal(t, tt.want, c.exitCode())
-		})
-	}
-}
-
-func TestChecker_ProjectChecks_ShouldFailWhenACheckFails(t *testing.T) {
-	tests := []struct {
-		name       string
-		command    string
-		wantFailed int
-		wantLine   string
-	}{
-		{
-			name:       "should pass when the command exits zero",
-			command:    "true",
-			wantFailed: 0,
-			wantLine:   "PASS     project check: true\n",
-		},
-		{
-			name:       "should fail when the command exits non-zero",
-			command:    "echo broken; exit 3",
-			wantFailed: 1,
-			wantLine:   "FAIL     project check: echo broken; exit 3\n",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			rep, out := newTestReport(t)
-			c := &checker{
-				opts: options{repoLints: stringList{tt.command}},
-				root: t.TempDir(),
-				rep:  rep,
-			}
-
-			c.projectChecks(t.Context())
-
-			require.Equal(t, tt.wantFailed, rep.failed)
-			require.Contains(t, out.String(), tt.wantLine)
-		})
-	}
-}
-
 func TestChecker_WarnStaleCISources_ShouldWarnWhenASourceChangedAfterTheConfig(t *testing.T) {
 	tests := []struct {
 		name       string

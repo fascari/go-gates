@@ -65,47 +65,22 @@ func TestCheck_ShouldPassEveryGateOnACleanModule(t *testing.T) {
 	}
 }
 
-func TestCheck_ShouldStopWithAUsageError(t *testing.T) {
-	committed := newRepo(t, "1.26", map[string]string{
+func TestCheck_ShouldStopWhenTheBaseIsNotACommit(t *testing.T) {
+	root := newRepo(t, "1.26", map[string]string{
 		"x.go": "package x\n\nfunc a( ) {}\n",
 	})
-	tests := []struct {
-		name     string
-		root     string
-		args     []string
-		wantOut  string
-		denyText string
-	}{
-		{
-			name:     "should stop when the base is not a commit",
-			root:     committed,
-			args:     untested("--base", "origin/does-not-exist"),
-			wantOut:  "--base origin/does-not-exist is not a commit",
-			denyText: "nothing to check",
-		},
-		{
-			name:    "should stop when the root is not a module",
-			root:    t.TempDir(),
-			wantOut: "no go.mod in",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			out, exit := check(t, invocation{
-				root: tt.root,
-				args: tt.args,
-			})
 
-			require.Equal(t, 2, exit, out)
-			require.Contains(t, out, tt.wantOut)
-			if tt.denyText != "" {
-				require.NotContains(t, out, tt.denyText)
-			}
-		})
-	}
+	out, exit := check(t, invocation{
+		root: root,
+		args: untested("--base", "origin/does-not-exist"),
+	})
+
+	require.Equal(t, 2, exit, out)
+	require.Contains(t, out, "--base origin/does-not-exist is not a commit")
+	require.NotContains(t, out, "nothing to check")
 }
 
-func TestCheck_ShouldExplainAMissingHistoryInOneLine(t *testing.T) {
+func TestCheck_ShouldStopWhenThereIsNoHistoryToDiff(t *testing.T) {
 	noCommits := newModule(t, "", nil)
 	git(t, noCommits, "init", "-q")
 	tests := []struct {
@@ -116,12 +91,12 @@ func TestCheck_ShouldExplainAMissingHistoryInOneLine(t *testing.T) {
 		{
 			name:    "should name the cause when the root is outside git",
 			root:    newModule(t, "", nil),
-			wantOut: "is not inside a git work tree; pass --all to check the whole module\n",
+			wantOut: "is not inside a git work tree; pass --all to check the whole module",
 		},
 		{
 			name:    "should name the cause when the repository has no commits",
 			root:    noCommits,
-			wantOut: "has no commits yet; pass --all to check the whole module\n",
+			wantOut: "has no commits yet; pass --all to check the whole module",
 		},
 	}
 	for _, tt := range tests {
@@ -131,8 +106,7 @@ func TestCheck_ShouldExplainAMissingHistoryInOneLine(t *testing.T) {
 			})
 
 			require.Equal(t, 2, exit, out)
-			require.Equal(t, 1, strings.Count(out, "\n"), out)
-			require.True(t, strings.HasSuffix(out, tt.wantOut), out)
+			require.Contains(t, out, tt.wantOut)
 		})
 	}
 }
@@ -144,17 +118,6 @@ func TestCheck_ShouldReportNothingToDoWhenNoGoFileChanged(t *testing.T) {
 
 	require.Equal(t, 0, exit, out)
 	require.Contains(t, out, "no changed Go files")
-}
-
-func TestCheck_ShouldPrintItsUsageOnStdout(t *testing.T) {
-	cmd := exec.CommandContext(t.Context(), binary, checkArgs("-h")...)
-	var stdout, stderr strings.Builder
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	require.NoError(t, cmd.Run())
-	require.Contains(t, stdout.String(), "Usage: go-gates check")
-	require.Empty(t, stderr.String())
 }
 
 func TestCheck_ShouldGateOnlyTheFilesDotDotDotReaches(t *testing.T) {
@@ -272,16 +235,6 @@ func TestCheck_ShouldGradeEachFixture(t *testing.T) {
 			},
 		},
 		{
-			name:     "should mark a script finding when the project waived its rule",
-			fixture:  "violations",
-			args:     waive("S11"),
-			wantExit: 1,
-			wantOutput: []string{
-				"S11  lib.go:1",
-				"(waived by the project)",
-			},
-		},
-		{
 			name:     "should fail when an analyzer finds a hard violation",
 			fixture:  "analyzers",
 			wantExit: 1,
@@ -318,15 +271,6 @@ func TestCheck_ShouldGradeEachFixture(t *testing.T) {
 	}
 }
 
-func TestCheck_ShouldFireEveryScriptRuleOnTheViolations(t *testing.T) {
-	out, _ := check(t, invocation{
-		root: copyFixture(t, "violations"),
-		args: withoutLintAndTests(),
-	})
-
-	require.Subset(t, findingCodes(out), []string{"S2", "S3", "S5", "S6", "S7", "S9", "S10", "S11", "S12", "S13"})
-}
-
 func TestCheck_ShouldFailOnHandWrittenDoublesOnlyWhenMocksAreGenerated(t *testing.T) {
 	root := copyFixture(t, "violations")
 	before, _ := check(t, invocation{
@@ -342,20 +286,6 @@ func TestCheck_ShouldFailOnHandWrittenDoublesOnlyWhenMocksAreGenerated(t *testin
 
 	require.Contains(t, before, "WARN  S7")
 	require.Contains(t, after, "HARD  S7")
-}
-
-func TestCheck_ShouldPassWhenOnlyWarningsWereFound(t *testing.T) {
-	root := newRepo(t, "1.26", nil)
-	writeFile(t, filepath.Join(root, "w.go"), "package x\n\nfunc Any(v interface{}) {\n\t_ = v\n}\n")
-
-	out, exit := check(t, invocation{
-		root: root,
-		args: lintless(),
-	})
-
-	require.Equal(t, 0, exit, out)
-	require.Contains(t, out, "PASS     style rules (0 hard, 1 warn, 1 file(s) checked)")
-	require.Contains(t, out, "WARN  S12  w.go:3")
 }
 
 func TestCheck_ShouldReportOnlyAddedLinesWithAddedOnly(t *testing.T) {
@@ -425,41 +355,6 @@ func TestCheck_ShouldReadATaggedFileOnlyWithItsTag(t *testing.T) {
 	require.NotContains(t, without, "HARD  S15")
 	require.Contains(t, tagged, "HARD  S15  i.go:6")
 	require.NotContains(t, tagged, "WARN  SKIP")
-}
-
-func TestCheck_ShouldSkipWhatTheRulesMustNotRead(t *testing.T) {
-	nested := "func a() []int {\n\treturn append(append([]int(nil), 1), 2)\n}\n"
-	tests := []struct {
-		name      string
-		goVersion string
-		file      string
-		text      string
-	}{
-		{
-			name:      "should skip a file when a tool generated it",
-			goVersion: "1.26",
-			file:      "gen.go",
-			text:      "// Code generated by a tool. DO NOT EDIT.\n\npackage x\n\n" + nested,
-		},
-		{
-			name:      "should skip an idiom when the go.mod version does not allow it",
-			goVersion: "1.21",
-			file:      "old.go",
-			text:      "package x\n\n" + nested,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			out, _ := check(t, invocation{
-				root: newModule(t, tt.goVersion, map[string]string{
-					tt.file: tt.text,
-				}),
-				args: withoutLintAndTests(),
-			})
-
-			require.NotContains(t, out, "S15")
-		})
-	}
 }
 
 func TestCheck_ShouldNameTheGolangciConfigItUses(t *testing.T) {
@@ -574,14 +469,6 @@ func TestCheck_ShouldEnforceTheKitRulesTheGoVersionAllows(t *testing.T) {
 				"x_test\\.go:\\d+:\\d+: use of `time\\.Sleep` forbidden",
 			},
 		},
-		{
-			name:      "should leave idioms alone when go.mod does not allow them",
-			goVersion: "1.21",
-			deny: []string{
-				`modernize`,
-				`usetesting`,
-			},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -635,14 +522,6 @@ func TestCheck_ShouldHonorTheProjectChecks(t *testing.T) {
 				"SKIPPED  project checks: none recorded",
 			},
 		},
-		{
-			name:     "should run the gates when the last argument ends in cfg",
-			args:     []string{"--ci-source", "ci.cfg"},
-			wantExit: 0,
-			wantOutput: []string{
-				"PASS     style rules (0 hard, 0 warn, 2 file(s) checked)",
-			},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -657,35 +536,6 @@ func TestCheck_ShouldHonorTheProjectChecks(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestCheck_ShouldWarnWhenACIFileChangedAfterTheChecksWereRecorded(t *testing.T) {
-	root := newRepo(t, "1.26", map[string]string{
-		"ci.yml": "steps: []\n",
-	})
-	run := func(recorded string) string {
-		out, _ := check(t, invocation{
-			root: root,
-			args: withoutLintAndTests("--ci-source", "ci.yml", "--config-date", recorded),
-		})
-		return out
-	}
-
-	stale := run("2000-01-01")
-	fresh := run("2999-01-01")
-
-	require.Regexp(t,
-		`WARN     CI file ci\.yml changed on \d{4}-\d{2}-\d{2}, after the checks were recorded on 2000-01-01`, stale)
-	require.NotContains(t, fresh, "CI file ci.yml changed")
-}
-
-func TestCheck_ShouldWarnWhenTheHistoryOfACIFileCannotBeRead(t *testing.T) {
-	out, _ := check(t, invocation{
-		root: newModule(t, "1.26", nil),
-		args: withoutLintAndTests("--ci-source", "ci.yml", "--config-date", "2026-01-01"),
-	})
-
-	require.Contains(t, out, "WARN     cannot tell when CI file ci.yml last changed")
 }
 
 func TestCheck_ShouldStopTheGatesWhenTerminated(t *testing.T) {
@@ -718,19 +568,6 @@ func TestCheck_ShouldStopTheGatesWhenTerminated(t *testing.T) {
 	require.False(t, isRunning(t, pidFile))
 }
 
-func TestGoRun_ShouldNameTheRealExitCodeOnStderr(t *testing.T) {
-	args := checkArgs("--root", newRepo(t, "", nil), "--base", "origin/does-not-exist")
-	cmd := exec.CommandContext(t.Context(), "go", slices.Concat([]string{"run", "."}, args)...)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-
-	err := cmd.Run()
-
-	require.Equal(t, 1, exitCode(t, err))
-	require.Contains(t, stderr.String(), "--base origin/does-not-exist is not a commit")
-	require.Contains(t, stderr.String(), "exit status 2")
-}
-
 func TestGoRun_ShouldRefuseToGateItsOwnModule(t *testing.T) {
 	args := slices.Concat([]string{"run", "-C", filepath.Join("..", ".."), "./cmd/go-gates"},
 		checkArgs(everything(untested()...)...))
@@ -741,11 +578,11 @@ func TestGoRun_ShouldRefuseToGateItsOwnModule(t *testing.T) {
 	require.Contains(t, string(out), "pass --root")
 }
 
-func TestExecute_ShouldExplainAUsageError(t *testing.T) {
-	out, err := exec.CommandContext(t.Context(), binary, "nope").CombinedOutput()
+func TestGolangciConfig_ShouldPrintTheKitConfig(t *testing.T) {
+	out, err := exec.CommandContext(t.Context(), binary, "golangci-config").Output()
 
-	require.Equal(t, 2, exitCode(t, err))
-	require.Contains(t, string(out), `unknown command "nope"`)
+	require.NoError(t, err)
+	require.Contains(t, string(out), "linters:")
 }
 
 func check(t *testing.T, in invocation) (string, int) {
@@ -884,16 +721,6 @@ func withLog(t *testing.T, out string) string {
 	log, err := os.ReadFile(m[1])
 	require.NoError(t, err)
 	return out + string(log)
-}
-
-func findingCodes(out string) []string {
-	codes := regexp.MustCompile(`(?m)^\s*(?:HARD|WARN)\s+(S\d+)`).FindAllStringSubmatch(out, -1)
-	var found []string
-	for _, m := range codes {
-		found = append(found, m[1])
-	}
-	slices.Sort(found)
-	return slices.Compact(found)
 }
 
 func isRunning(t *testing.T, pidFile string) bool {

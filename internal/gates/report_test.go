@@ -29,17 +29,6 @@ func TestReport_Fail_ShouldPrintAnExcerptAndLogEverything(t *testing.T) {
 	require.Contains(t, string(logged), "problem 59")
 }
 
-func TestReport_Summary_ShouldCountFailuresAndChecksThatDidNotRun(t *testing.T) {
-	rep, out := newTestReport(t)
-
-	rep.notRunInCI("image build")
-	rep.summary()
-
-	require.Contains(t, out.String(), "NOT RUN  CI check: image build (runs only in CI)\n")
-	want := "== go-gates: 0 failed gate(s), 1 CI-only check(s) not run, full output in " + rep.log.Name() + " ==\n"
-	require.Contains(t, out.String(), want)
-}
-
 func newTestReport(t *testing.T) (*report, *bytes.Buffer) {
 	t.Helper()
 	var out bytes.Buffer

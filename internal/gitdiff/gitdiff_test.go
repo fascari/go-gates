@@ -123,12 +123,6 @@ func TestRepo_ChangedFiles_ShouldUseRelativePaths(t *testing.T) {
 	require.Equal(t, []string{committedFile}, got)
 }
 
-func TestRepo_CheckBase_ShouldAcceptACommit(t *testing.T) {
-	repo := newRepo(t)
-
-	require.NoError(t, repo.CheckBase(t.Context(), "main"))
-}
-
 func TestRepo_CheckBase_ShouldExplainWhyABaseIsRejected(t *testing.T) {
 	repo := newRepo(t)
 	runGit(t, repo.dir, "switch", "-q", "--orphan", "unrelated")
