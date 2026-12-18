@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/fascari/go-gates/internal/arch"
 	"github.com/fascari/go-gates/internal/assets"
 	"github.com/fascari/go-gates/internal/gates"
 	"github.com/fascari/go-gates/internal/ide"
@@ -29,6 +30,11 @@ func commands() []command {
 			name:    "ide",
 			summary: "run the IDE's file inspection over its MCP server, see go-gates ide -h",
 			run:     runIDE,
+		},
+		{
+			name:    "arch",
+			summary: "check a Go service against the domain layout, see go-gates arch -h",
+			run:     runArch,
 		},
 		{
 			name:    "golangci-config",
@@ -59,6 +65,13 @@ func runCheck(ctx context.Context, args []string, streams Streams) int {
 
 func runIDE(ctx context.Context, args []string, streams Streams) int {
 	return ide.Run(ctx, args, ide.Env{
+		Stdout: streams.Out,
+		Stderr: streams.Err,
+	})
+}
+
+func runArch(ctx context.Context, args []string, streams Streams) int {
+	return arch.Run(ctx, args, arch.Env{
 		Stdout: streams.Out,
 		Stderr: streams.Err,
 	})

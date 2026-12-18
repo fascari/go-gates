@@ -40,6 +40,12 @@ Run the IDE's file inspection through its MCP server, with no `curl` or `python3
 go-gates ide --url http://127.0.0.1:64422/stream --project "$PWD" internal/ide/ide.go
 ```
 
+Check a Go service built as domains, with a use case and a handler per operation, against the layout invariants. The exit code is 0 when no universal rule (U1 to U10) raised an error and 1 when one did. The concerns W1 to W9 only warn:
+
+```bash
+go-gates arch path/to/service
+```
+
 ## Develop
 
 ```bash
