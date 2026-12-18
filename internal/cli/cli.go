@@ -2,14 +2,21 @@ package cli
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"io"
 	"slices"
 )
 
 const (
-	exitOK    = 0
-	exitUsage = 2
+	exitOK     = 0
+	exitFailed = 1
+	exitUsage  = 2
+)
+
+var (
+	//go:embed usage.txt
+	usage string
 )
 
 type (
@@ -24,7 +31,7 @@ func Execute(ctx context.Context, args []string, streams Streams) int {
 		return usageFailure(streams.Err, "a command is required")
 	}
 	if isHelp(args[0]) {
-		_, _ = fmt.Fprint(streams.Out, usageText())
+		_, _ = fmt.Fprint(streams.Out, usage)
 		return exitOK
 	}
 	index := slices.IndexFunc(commands(), func(c command) bool {
@@ -33,14 +40,23 @@ func Execute(ctx context.Context, args []string, streams Streams) int {
 	if index < 0 {
 		return usageFailure(streams.Err, fmt.Sprintf("unknown command %q", args[0]))
 	}
-	return commands()[index].run(ctx, args[1:], streams)
+	cmd := commands()[index]
+	if cmd.ownUsage != "" && isFlagHelp(args[1:]) {
+		_, _ = fmt.Fprint(streams.Out, cmd.ownUsage)
+		return exitOK
+	}
+	return cmd.run(ctx, args[1:], streams)
 }
 
 func isHelp(arg string) bool {
-	return slices.Contains([]string{"help", "-h", "--help"}, arg)
+	return arg == "help" || isFlagHelp([]string{arg})
+}
+
+func isFlagHelp(args []string) bool {
+	return len(args) == 1 && slices.Contains([]string{"-h", "--help"}, args[0])
 }
 
 func usageFailure(errOut io.Writer, message string) int {
-	_, _ = fmt.Fprintf(errOut, "go-gates: %s\n\n%s", message, usageText())
+	_, _ = fmt.Fprintf(errOut, "go-gates: %s\n\n%s", message, usage)
 	return exitUsage
 }

@@ -1,0 +1,5 @@
+Usage: go-gates version
+
+Prints the go-gates version and the Go it was built with. It takes no arguments.
+
+Exit: 0 on success, 2 when given arguments.

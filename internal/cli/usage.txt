@@ -1,0 +1,15 @@
+Usage: go-gates <command> [flags]
+
+go-gates runs quality gates on a Go change. Commands decide pass or fail, and no AI model is
+involved.
+
+Commands:
+  check             run the gates on the Go files a change touches
+  arch              check a Go service against the domain layout
+  ide               run the IDE's file inspection through its MCP server
+  golangci-config   print the golangci-lint config used when a project has none
+  version           print the go-gates version and the Go it was built with
+  help              print this text, also available as -h and --help
+
+Run go-gates <command> -h for the flags, the output and the exit codes of a command.
+The README explains what the gates and the style rules are: https://github.com/fascari/go-gates#readme

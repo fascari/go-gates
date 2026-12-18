@@ -64,7 +64,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 		}
 		listed, err := json.Marshal(problems)
 		if err != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "ERROR %s  %v\n", file, errUnreadable)
+			_, _ = fmt.Fprintf(env.Stderr, "ERROR %s  encoding the problems: %v\n", file, err)
 			return exitUsage
 		}
 		_, _ = fmt.Fprintf(env.Stdout, "FAIL  %s  %s\n", file, listed)

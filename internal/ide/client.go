@@ -82,7 +82,7 @@ func (c *client) problems(ctx context.Context, project, file string) ([]json.Raw
 	}
 	body, _, err := c.post(ctx, inspectTimeout, call)
 	if err != nil {
-		return nil, fmt.Errorf("the call failed: %w", err)
+		return nil, fmt.Errorf("get_file_problems %s: %w", file, err)
 	}
 	message, err := findMessage(body, c.nextID)
 	if err != nil {
@@ -93,10 +93,10 @@ func (c *client) problems(ctx context.Context, project, file string) ([]json.Raw
 
 func inspectionOf(message rpcMessage) ([]json.RawMessage, error) {
 	if message.Error != nil {
-		return nil, errors.New(message.Error.Message)
+		return nil, message.Error
 	}
 	if message.Result == nil {
-		return nil, errUnreadable
+		return nil, fmt.Errorf("%w: the reply has neither a result nor an error", errUnreadable)
 	}
 	var joined strings.Builder
 	for _, content := range message.Result.Content {
@@ -142,7 +142,7 @@ func (c *client) post(ctx context.Context, timeout time.Duration, message reques
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
-		return nil, nil, errUnreadable
+		return nil, nil, fmt.Errorf("%w: %w", errUnreadable, err)
 	}
 	return body, resp.Header, nil
 }

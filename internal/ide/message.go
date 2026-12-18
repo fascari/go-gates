@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -29,9 +30,26 @@ type (
 	}
 
 	rpcError struct {
-		Message string `json:"message"`
+		Code    int             `json:"code"`
+		Message string          `json:"message"`
+		Data    json.RawMessage `json:"data"`
 	}
 )
+
+func (e rpcError) Error() string {
+	var details []string
+	if e.Code != 0 {
+		details = append(details, "code "+strconv.Itoa(e.Code))
+	}
+	hasData := len(e.Data) > 0 && string(e.Data) != "null"
+	if hasData {
+		details = append(details, "data "+string(e.Data))
+	}
+	if len(details) == 0 {
+		return e.Message
+	}
+	return fmt.Sprintf("%s (%s)", e.Message, strings.Join(details, ", "))
+}
 
 func findMessage(body []byte, id int) (rpcMessage, error) {
 	messages, err := readMessages(body)
@@ -44,7 +62,7 @@ func findMessage(body []byte, id int) (rpcMessage, error) {
 			return m, nil
 		}
 	}
-	return rpcMessage{}, errUnreadable
+	return rpcMessage{}, fmt.Errorf("%w: no reply to call %d", errUnreadable, id)
 }
 
 func readMessages(body []byte) ([]rpcMessage, error) {
@@ -95,5 +113,5 @@ func unreadable(err error) error {
 	if err == nil {
 		return nil
 	}
-	return errUnreadable
+	return fmt.Errorf("%w: %w", errUnreadable, err)
 }

@@ -1,0 +1,8 @@
+Usage: go-gates golangci-config
+
+Prints the golangci-lint config that check uses when neither the project nor the user has one.
+It takes no arguments.
+
+  go-gates golangci-config > .golangci.yml
+
+Exit: 0 on success, 1 when the output cannot be written, 2 when given arguments.

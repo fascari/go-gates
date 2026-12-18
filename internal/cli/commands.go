@@ -2,8 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
-	"strings"
 
 	"github.com/fascari/go-gates/internal/arch"
 	"github.com/fascari/go-gates/internal/assets"
@@ -13,44 +11,37 @@ import (
 
 type (
 	command struct {
-		name    string
-		summary string
-		run     func(ctx context.Context, args []string, streams Streams) int
+		name     string
+		ownUsage string
+		run      func(ctx context.Context, args []string, streams Streams) int
 	}
 )
 
 func commands() []command {
 	return []command{
 		{
-			name:    "check",
-			summary: "run the gates on the files a change touches, see go-gates check -h",
-			run:     runCheck,
+			name: "check",
+			run:  runCheck,
 		},
 		{
-			name:    "ide",
-			summary: "run the IDE's file inspection over its MCP server, see go-gates ide -h",
-			run:     runIDE,
+			name: "ide",
+			run:  runIDE,
 		},
 		{
-			name:    "arch",
-			summary: "check a Go service against the domain layout, see go-gates arch -h",
-			run:     runArch,
+			name: "arch",
+			run:  runArch,
 		},
 		{
-			name:    "golangci-config",
-			summary: "print the golangci-lint config used when a project has none",
-			run:     printGolangciConfig,
+			name:     "golangci-config",
+			ownUsage: golangciConfigUsage,
+			run:      printGolangciConfig,
+		},
+		{
+			name:     "version",
+			ownUsage: versionUsage,
+			run:      printVersion,
 		},
 	}
-}
-
-func usageText() string {
-	var text strings.Builder
-	_, _ = text.WriteString("Usage: go-gates <command> [flags]\n\nCommands:\n")
-	for _, c := range commands() {
-		_, _ = fmt.Fprintf(&text, "  %-16s %s\n", c.name, c.summary)
-	}
-	return text.String()
 }
 
 func runCheck(ctx context.Context, args []string, streams Streams) int {
