@@ -6,24 +6,43 @@ import (
 	"strings"
 )
 
+const (
+	levelPass level = iota + 1
+	levelWarn
+	levelError
+)
+
 type (
+	level int
+
 	result struct {
-		label   string
+		level   level
 		message string
 		details []string
 	}
 )
 
+func (l level) label() string {
+	switch l {
+	case levelWarn:
+		return "WARN"
+	case levelError:
+		return "ERROR"
+	default:
+		return "PASS"
+	}
+}
+
 func pass(message string) result {
 	return result{
-		label:   "PASS",
+		level:   levelPass,
 		message: message,
 	}
 }
 
 func warn(message string, details ...string) result {
 	return result{
-		label:   "WARN",
+		level:   levelWarn,
 		message: message,
 		details: details,
 	}
@@ -31,14 +50,14 @@ func warn(message string, details ...string) result {
 
 func fail(message string, details ...string) result {
 	return result{
-		label:   "ERROR",
+		level:   levelError,
 		message: message,
 		details: details,
 	}
 }
 
 func (r result) print(out io.Writer) {
-	_, _ = fmt.Fprintf(out, "%-5s  %s\n", r.label, r.message)
+	_, _ = fmt.Fprintf(out, "%-5s  %s\n", r.level.label(), r.message)
 	for _, detail := range r.details {
 		_, _ = fmt.Fprintf(out, "         %s\n", strings.TrimRight(detail, "\n"))
 	}

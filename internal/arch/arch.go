@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -29,11 +30,11 @@ type (
 )
 
 func Run(ctx context.Context, args []string, env Env) int {
-	if slices.Contains(args, "-h") || slices.Contains(args, "--help") {
+	root, err := parseRoot(args)
+	if errors.Is(err, flag.ErrHelp) {
 		_, _ = fmt.Fprint(env.Stdout, usage)
 		return exitOK
 	}
-	root, err := rootOf(args)
 	if err != nil {
 		_, _ = fmt.Fprintf(env.Stderr, "go-gates arch: %v\n\n%s", err, usage)
 		return exitUsage
@@ -61,10 +62,10 @@ func Run(ctx context.Context, args []string, env Env) int {
 	errCount, warnCount := 0, 0
 	for _, r := range results {
 		r.print(env.Stdout)
-		if r.label == "ERROR" {
+		if r.level == levelError {
 			errCount++
 		}
-		if r.label == "WARN" {
+		if r.level == levelWarn {
 			warnCount++
 		}
 	}
@@ -75,12 +76,18 @@ func Run(ctx context.Context, args []string, env Env) int {
 	return exitOK
 }
 
-func rootOf(args []string) (string, error) {
-	switch len(args) {
+func parseRoot(args []string) (string, error) {
+	flags := flag.NewFlagSet("go-gates arch", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.Usage = func() {}
+	if err := flags.Parse(args); err != nil {
+		return "", err
+	}
+	switch flags.NArg() {
 	case 0:
 		return ".", nil
 	case 1:
-		return args[0], nil
+		return flags.Arg(0), nil
 	default:
 		return "", errors.New("at most one project root is accepted")
 	}

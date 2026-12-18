@@ -7,15 +7,41 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/fascari/go-gates/internal/rules"
 )
 
 const (
 	handlerFileName = "handler.go"
+	routerReceiver  = "r"
+
+	messageU1Ok   = "U1 internal/bootstrap present (base wiring)"
+	messageU1Fail = "U1 missing internal/bootstrap (base wiring layer)"
+	messageU2Ok   = "U2 composition wiring present (cmd/*/modules or fx)"
+	messageU2Fail = "U2 no composition layer (expected cmd/{app}/modules or uber/fx)"
+	messageU3Ok   = "U3 every internal/app/{domain} has domain/"
+	messageU3Fail = "U3 domain(s) without a domain/ layer"
+	messageU4Ok   = "U4 use cases are per-operation (usecase/{op}/)"
+	messageU4Fail = "U4 monolithic use case file(s) directly under usecase/ (split into usecase/{op}/)"
+	messageU5Ok   = "U5 handlers are per-operation (handler/{op}/)"
+	messageU5Fail = "U5 monolithic handler file(s) directly under handler/ (split into handler/{op}/)"
+	messageU6Ok   = "U6 handlers hold the concrete use case (no handler-local interface)"
+	messageU6Fail = "U6 handler-local interface (wrong-layer mocking; use the concrete use case)"
+	messageU7Ok   = "U7 no hand-written fakes/stubs in tests (mockery only)"
+	messageU7Fail = "U7 hand-written test double(s); generate mocks with mockery"
+	messageU8Ok   = "U8 handler tests assert whole objects (no field-by-field float asserts)"
+	messageU8Fail = "U8 field-by-field float assert(s) in handler tests; assert whole object vs golden " +
+		"testdata"
+	messageU9Ok   = "U9 no gock/transport monkeypatching"
+	messageU9Fail = "U9 gock detected; use the httptest-based upstream stub (modern, dependency-free " +
+		"interception)"
+	messageU10Ok         = "U10 handlers expose RegisterRoutes and modules hardcode no routes"
+	messageU10NoRegister = "U10 handler(s) without func RegisterRoutes (route must live next to its handler)"
+	messageU10Hardcoded  = "U10 module hardcodes route string(s); call each handler.RegisterRoutes instead"
 )
 
 var (
 	handlerInterface = regexp.MustCompile(`^(service|useCase|UseCase)$`)
-	doubleName       = regexp.MustCompile(`^(fake|stub|mock)[A-Za-z0-9_]*$`)
 	gockImport       = regexp.MustCompile(`h2non/gock|gopkg\.in/gock`)
 	fxImport         = regexp.MustCompile(`^go\.uber\.org/fx$`)
 )
@@ -124,23 +150,15 @@ func (p *project) goFilesDirectlyUnder(layer string) ([]string, error) {
 }
 
 func checkHandlerUseCase(p *project) ([]result, error) {
-	files, err := p.goFiles("internal/app")
+	isHandler := func(name string) bool {
+		return path.Base(name) == handlerFileName
+	}
+	hits, err := p.appTypes(isHandler, func(spec *ast.TypeSpec) bool {
+		_, isInterface := spec.Type.(*ast.InterfaceType)
+		return isInterface && handlerInterface.MatchString(spec.Name.Name)
+	})
 	if err != nil {
 		return nil, err
-	}
-	var hits []string
-	for _, name := range files {
-		if path.Base(name) != handlerFileName {
-			continue
-		}
-		found, err := p.typeDeclarations(name, func(spec *ast.TypeSpec) bool {
-			_, isInterface := spec.Type.(*ast.InterfaceType)
-			return isInterface && handlerInterface.MatchString(spec.Name.Name)
-		})
-		if err != nil {
-			return nil, err
-		}
-		hits = append(hits, found...)
 	}
 	if len(hits) == 0 {
 		return []result{pass(messageU6Ok)}, nil
@@ -149,23 +167,15 @@ func checkHandlerUseCase(p *project) ([]result, error) {
 }
 
 func checkHandWrittenDoubles(p *project) ([]result, error) {
-	files, err := p.goFiles("internal/app")
+	isTest := func(name string) bool {
+		return strings.HasSuffix(name, "_test.go")
+	}
+	hits, err := p.appTypes(isTest, func(spec *ast.TypeSpec) bool {
+		_, isStruct := spec.Type.(*ast.StructType)
+		return isStruct && rules.IsDoubleName(spec.Name.Name)
+	})
 	if err != nil {
 		return nil, err
-	}
-	var hits []string
-	for _, name := range files {
-		if !strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		found, err := p.typeDeclarations(name, func(spec *ast.TypeSpec) bool {
-			_, isStruct := spec.Type.(*ast.StructType)
-			return isStruct && doubleName.MatchString(spec.Name.Name)
-		})
-		if err != nil {
-			return nil, err
-		}
-		hits = append(hits, found...)
 	}
 	if len(hits) == 0 {
 		return []result{pass(messageU7Ok)}, nil
@@ -173,19 +183,31 @@ func checkHandWrittenDoubles(p *project) ([]result, error) {
 	return []result{fail(messageU7Fail, hits...)}, nil
 }
 
-func (p *project) typeDeclarations(name string, match func(*ast.TypeSpec) bool) ([]string, error) {
-	file, err := p.parse(name)
+func (p *project) appTypes(keep func(name string) bool, match func(*ast.TypeSpec) bool) ([]string, error) {
+	files, err := p.goFiles("internal/app")
+	if err != nil {
+		return nil, err
+	}
+	return p.typeDeclarations(slices.DeleteFunc(files, func(name string) bool {
+		return !keep(name)
+	}), match)
+}
+
+func (p *project) typeDeclarations(names []string, match func(*ast.TypeSpec) bool) ([]string, error) {
+	sources, err := p.parseAll(names, modeFull)
 	if err != nil {
 		return nil, err
 	}
 	var found []string
-	ast.Inspect(file, func(n ast.Node) bool {
-		spec, ok := n.(*ast.TypeSpec)
-		if ok && match(spec) {
-			found = append(found, p.position(name, spec))
-		}
-		return true
-	})
+	for _, source := range sources {
+		ast.Inspect(source.syntax, func(n ast.Node) bool {
+			spec, ok := n.(*ast.TypeSpec)
+			if ok && match(spec) {
+				found = append(found, p.position(source.name, spec))
+			}
+			return true
+		})
+	}
 	return found, nil
 }
 
@@ -198,17 +220,17 @@ func checkHandlerFloatAsserts(p *project) ([]result, error) {
 	if err != nil {
 		return nil, err
 	}
+	tests := slices.DeleteFunc(files, func(name string) bool {
+		return !strings.HasSuffix(name, "_test.go")
+	})
+	sources, err := p.parseAll(tests, modeFull)
+	if err != nil {
+		return nil, err
+	}
 	var hits []string
-	for _, name := range files {
-		if !strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		file, err := p.parse(name)
-		if err != nil {
-			return nil, err
-		}
-		if usesIdentifier(file, "InDelta", "InEpsilon") {
-			hits = append(hits, name)
+	for _, source := range sources {
+		if usesIdentifierWithPrefix(source.syntax, "InDelta", "InEpsilon") {
+			hits = append(hits, source.name)
 		}
 	}
 	if len(hits) == 0 {
@@ -217,11 +239,13 @@ func checkHandlerFloatAsserts(p *project) ([]result, error) {
 	return []result{fail(messageU8Fail, hits...)}, nil
 }
 
-func usesIdentifier(file *ast.File, names ...string) bool {
+func usesIdentifierWithPrefix(file *ast.File, prefixes ...string) bool {
 	found := false
 	ast.Inspect(file, func(n ast.Node) bool {
 		ident, ok := n.(*ast.Ident)
-		if ok && slices.Contains(names, ident.Name) {
+		if ok && slices.ContainsFunc(prefixes, func(prefix string) bool {
+			return strings.HasPrefix(ident.Name, prefix)
+		}) {
 			found = true
 		}
 		return !found
@@ -254,10 +278,10 @@ func checkRoutes(p *project) ([]result, error) {
 	}
 	var results []result
 	if len(unregistered) > 0 {
-		results = append(results, fail(messageU10Fail, unregistered...))
+		results = append(results, fail(messageU10NoRegister, unregistered...))
 	}
 	if len(hardcoded) > 0 {
-		results = append(results, fail(messageU10Fail2, hardcoded...))
+		results = append(results, fail(messageU10Hardcoded, hardcoded...))
 	}
 	return results, nil
 }
@@ -267,17 +291,17 @@ func (p *project) handlersWithoutRegisterRoutes() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	handlers := slices.DeleteFunc(files, func(name string) bool {
+		return !isOperationHandler(name)
+	})
+	sources, err := p.parseAll(handlers, modeFull)
+	if err != nil {
+		return nil, err
+	}
 	var missing []string
-	for _, name := range files {
-		if !isOperationHandler(name) {
-			continue
-		}
-		file, err := p.parse(name)
-		if err != nil {
-			return nil, err
-		}
-		if !declaresFunc(file, "RegisterRoutes") {
-			missing = append(missing, name)
+	for _, source := range sources {
+		if !declaresFunc(source.syntax, "RegisterRoutes") {
+			missing = append(missing, source.name)
 		}
 	}
 	return missing, nil
@@ -304,16 +328,16 @@ func (p *project) hardcodedRoutes() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	sources, err := p.parseAll(files, modeFull)
+	if err != nil {
+		return nil, err
+	}
 	var hits []string
-	for _, name := range files {
-		file, err := p.parse(name)
-		if err != nil {
-			return nil, err
-		}
-		ast.Inspect(file, func(n ast.Node) bool {
+	for _, source := range sources {
+		ast.Inspect(source.syntax, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if ok && isRouteCall(call) {
-				hits = append(hits, p.position(name, call))
+				hits = append(hits, p.position(source.name, call))
 			}
 			return true
 		})
@@ -325,6 +349,10 @@ func isRouteCall(call *ast.CallExpr) bool {
 	routeMethods := []string{"Get", "Post", "Put", "Patch", "Delete", "Head", "Options"}
 	selector, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || !slices.Contains(routeMethods, selector.Sel.Name) || len(call.Args) == 0 {
+		return false
+	}
+	receiver, ok := selector.X.(*ast.Ident)
+	if !ok || receiver.Name != routerReceiver {
 		return false
 	}
 	route, ok := call.Args[0].(*ast.BasicLit)
@@ -340,14 +368,11 @@ func (p *project) importsAny(pattern *regexp.Regexp, dirs ...string) (bool, erro
 	if err != nil {
 		return false, err
 	}
-	for _, name := range files {
-		file, err := p.parse(name)
-		if err != nil {
-			return false, err
-		}
-		if slices.ContainsFunc(importPaths(file), pattern.MatchString) {
-			return true, nil
-		}
+	sources, err := p.parseAll(files, modeImports)
+	if err != nil {
+		return false, err
 	}
-	return false, nil
+	return slices.ContainsFunc(sources, func(source sourceFile) bool {
+		return slices.ContainsFunc(importPaths(source.syntax), pattern.MatchString)
+	}), nil
 }

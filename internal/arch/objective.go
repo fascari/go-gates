@@ -9,10 +9,38 @@ import (
 	"strings"
 )
 
+const (
+	messageW1Ok           = "W1 mockery config present"
+	messageW1Warn         = "W1 no .mockery.yaml (test doubles should be generated, not hand-written)"
+	messageW2NoChi        = "W2 no chi router detected in internal (confirm router choice is intentional)"
+	messageW2Ok           = "W2 chi router + middleware chain wired"
+	messageW2NoMiddleware = "W2 chi present but no middleware chain (r.Use(...)) in bootstrap"
+	messageW3Ok           = "W3 structured logger present"
+	messageW3Warn         = "W3 no structured logger detected (slog/zap/zerolog/pkg logger)"
+	messageW4Misplaced    = "W4 e2e package misplaced; move it under internal/app/{domain}/test/e2e/{operation}"
+	messageW4NoSuite      = "W4 external HTTP client but no per-operation e2e suite (expected " +
+		"internal/app/*/test/e2e/{operation} + internal/testing/integration harness)"
+	messageW4Untagged = "W4 e2e test file(s) missing //go:build integration"
+	messageW4Ok       = "W4 external HTTP client + per-operation e2e suite (correct location, tagged) present"
+	messageW5Ok       = "W5 database + YAML fixtures + integration tests present"
+	messageW5Warn     = "W5 database detected but missing fixtures dir and/or //go:build integration repository " +
+		"tests"
+	messageW6Ok   = "W6 testdata/ has no Go factory packages"
+	messageW6Warn = "W6 Go file(s) under testdata/; factories belong in a *fixtures_test.go file or a " +
+		"<pkg>test sibling"
+	messageW7NoSpec = "W7 HTTP handlers but no OpenAPI spec under docs/ (document the API as OpenAPI, not a " +
+		"README table)"
+	messageW7Ok          = "W7 OpenAPI spec present under docs/"
+	messageW7ReadmeTable = "W7 README has an HTTP endpoint table (move the API contract to the docs/ OpenAPI spec)"
+	messageW9Warn        = "W9 per-operation error-mapping file found under handler/{op}/: centralize one Mapping " +
+		"per domain and render via pkg/httperror"
+	messageW9Ok = "W9 no per-operation error mapping (centralized per domain)"
+)
+
 var (
 	chiImport      = regexp.MustCompile(`go-chi/chi`)
 	loggerImport   = regexp.MustCompile(`pkg/logger|/internal/.*logger|log/slog|uber-go/zap|go\.uber\.org/zap|rs/zerolog`)
-	databaseImport = regexp.MustCompile(`gorm\.io/gorm|^database/sql$|jackc/pgx|jmoiron/sqlx`)
+	databaseImport = regexp.MustCompile(`gorm\.io/gorm|^database/sql(/|$)|jackc/pgx|jmoiron/sqlx`)
 	endpointTable  = regexp.MustCompile(`(?m)^\|\s*(GET|POST|PUT|PATCH|DELETE)\s*\|`)
 	openAPIFile    = regexp.MustCompile(`(?i)^(openapi\..*|.*\.openapi\..*)$`)
 )
@@ -35,20 +63,16 @@ func checkMockeryConfig(p *project) ([]result, error) {
 	if err != nil {
 		return nil, err
 	}
-	hasUseCases := false
-	for _, name := range files {
-		file, err := p.parse(name)
-		if err != nil {
-			return nil, err
-		}
-		mentionsUseCase := func(value string) bool {
-			return strings.Contains(value, "usecase")
-		}
-		if mentionsUseCase(file.Name.Name) || slices.ContainsFunc(importPaths(file), mentionsUseCase) {
-			hasUseCases = true
-			break
-		}
+	sources, err := p.parseAll(files, modeImports)
+	if err != nil {
+		return nil, err
 	}
+	mentionsUseCase := func(value string) bool {
+		return strings.Contains(value, "usecase")
+	}
+	hasUseCases := slices.ContainsFunc(sources, func(source sourceFile) bool {
+		return mentionsUseCase(source.syntax.Name.Name) || slices.ContainsFunc(importPaths(source.syntax), mentionsUseCase)
+	})
 	if !hasUseCases {
 		return nil, nil
 	}
@@ -67,22 +91,23 @@ func checkRouter(p *project) ([]result, error) {
 		return nil, err
 	}
 	if !hasChi {
-		return []result{warn(messageW2Warn)}, nil
+		return []result{warn(messageW2NoChi)}, nil
 	}
 	files, err := p.goFiles("internal/bootstrap")
 	if err != nil {
 		return nil, err
 	}
-	for _, name := range files {
-		file, err := p.parse(name)
-		if err != nil {
-			return nil, err
-		}
-		if callsMethod(file, "Use") {
-			return []result{pass(messageW2Ok)}, nil
-		}
+	sources, err := p.parseAll(files, modeFull)
+	if err != nil {
+		return nil, err
 	}
-	return []result{warn(messageW2Warn2)}, nil
+	hasMiddleware := slices.ContainsFunc(sources, func(source sourceFile) bool {
+		return callsMethod(source.syntax, "Use")
+	})
+	if hasMiddleware {
+		return []result{pass(messageW2Ok)}, nil
+	}
+	return []result{warn(messageW2NoMiddleware)}, nil
 }
 
 func callsMethod(file *ast.File, name string) bool {
@@ -148,13 +173,13 @@ func checkExternalHTTP(p *project) ([]result, error) {
 		return nil, err
 	}
 	if len(misplaced) > 0 {
-		return []result{warn(messageW4Warn, misplaced...)}, nil
+		return []result{warn(messageW4Misplaced, misplaced...)}, nil
 	}
 	if !hasSuite || !hasHarness {
-		return []result{warn(messageW4Warn2)}, nil
+		return []result{warn(messageW4NoSuite)}, nil
 	}
 	if len(untagged) > 0 {
-		return []result{warn(messageW4Warn3, untagged...)}, nil
+		return []result{warn(messageW4Untagged, untagged...)}, nil
 	}
 	return []result{pass(messageW4Ok)}, nil
 }
@@ -185,30 +210,37 @@ func (p *project) usesHTTPClient() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	clientUses := []string{"Client", "Get", "Post", "NewRequest"}
-	for _, name := range files {
-		file, err := p.parse(name)
-		if err != nil {
-			return false, err
-		}
-		local := httpName(file)
-		found := false
-		ast.Inspect(file, func(n ast.Node) bool {
-			selector, ok := n.(*ast.SelectorExpr)
-			if !ok || local == "" {
-				return !found
-			}
-			pkg, ok := selector.X.(*ast.Ident)
-			if ok && pkg.Name == local && slices.Contains(clientUses, selector.Sel.Name) {
-				found = true
-			}
-			return !found
-		})
-		if found {
-			return true, nil
-		}
+	sources, err := p.parseAll(files, modeFull)
+	if err != nil {
+		return false, err
 	}
-	return false, nil
+	return slices.ContainsFunc(sources, func(source sourceFile) bool {
+		return usesHTTPClientSelector(source.syntax)
+	}), nil
+}
+
+func usesHTTPClientSelector(file *ast.File) bool {
+	local := httpName(file)
+	if local == "" {
+		return false
+	}
+	clientUses := []string{"Client", "Get", "Post", "NewRequest"}
+	found := false
+	ast.Inspect(file, func(n ast.Node) bool {
+		selector, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return !found
+		}
+		pkg, ok := selector.X.(*ast.Ident)
+		isClientUse := ok && pkg.Name == local && slices.ContainsFunc(clientUses, func(prefix string) bool {
+			return strings.HasPrefix(selector.Sel.Name, prefix)
+		})
+		if isClientUse {
+			found = true
+		}
+		return !found
+	})
+	return found
 }
 
 func httpName(file *ast.File) string {
@@ -259,13 +291,13 @@ func checkDatabase(p *project) ([]result, error) {
 }
 
 func checkTestdata(p *project) ([]result, error) {
-	files, err := p.goFiles("internal")
+	files, _, err := p.walk("internal")
 	if err != nil {
 		return nil, err
 	}
 	var factories []string
 	for _, name := range files {
-		if strings.Contains(name, "/testdata/") {
+		if strings.HasSuffix(name, ".go") && strings.Contains(name, "/testdata/") {
 			factories = append(factories, name)
 		}
 	}
@@ -297,13 +329,13 @@ func checkAPIContract(p *project) ([]result, error) {
 	hasSpec := slices.ContainsFunc(docs, func(name string) bool {
 		return openAPIFile.MatchString(path.Base(name))
 	})
-	results := []result{warn(messageW7Warn)}
+	results := []result{warn(messageW7NoSpec)}
 	if hasSpec {
 		results = []result{pass(messageW7Ok)}
 	}
 	readme, err := fs.ReadFile(p.fsys, "README.md")
 	if err == nil && endpointTable.Match(readme) {
-		results = append(results, warn(messageW7Warn2))
+		results = append(results, warn(messageW7ReadmeTable))
 	}
 	return results, nil
 }
@@ -321,7 +353,7 @@ func checkErrorMapping(p *project) ([]result, error) {
 		}
 	}
 	if len(perOperation) > 0 {
-		return []result{warn(messageW9Warn)}, nil
+		return []result{warn(messageW9Warn, perOperation...)}, nil
 	}
 	handlers, err := p.handlerFiles()
 	if err != nil || len(handlers) == 0 {

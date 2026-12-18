@@ -1,13 +1,16 @@
 Usage: go-gates arch [ROOT]
 
 Architecture conformance gate for Go services built as domains with a use case and a handler
-per operation. It reads the project at ROOT (default: the current directory) and costs no
-model tokens.
+per operation. It reads the project at ROOT (default: the current directory) and no AI model is
+involved. It never changes the project.
 
 Universal invariants U1 to U10 are errors and fail the gate. Objective-varying concerns W1 to
-W9 only warn. A project without internal/app is not a domain service: nothing is checked.
+W9 only warn. A project without internal/app is not a domain service: nothing is checked and
+the exit code is 0. What each rule means is written in the go-service-architecture skill:
+https://github.com/fascari/skills/tree/main/skills/go/go-service-architecture
 
 Output: one line per rule, "ERROR", "WARN" or "PASS", then a summary.
 
-Exit: 0 when no rule raised an error, 1 when one did or the run was interrupted, 2 on a usage
-error or an unreadable project.
+Exit: 0 when no rule raised an error or there was nothing to check, 1 when a rule raised an
+error or the run was interrupted (SIGINT or SIGTERM), 2 on a usage error such as an unknown flag
+or a ROOT that is not a directory, or when the project cannot be read.

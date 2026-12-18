@@ -13,19 +13,27 @@ import (
 	"strings"
 )
 
+const (
+	modeFull    = parser.SkipObjectResolution
+	modeImports = parser.SkipObjectResolution | parser.ImportsOnly
+)
+
 type (
 	project struct {
-		fsys   fs.FS
-		fset   *token.FileSet
-		parsed map[string]*ast.File
+		fsys fs.FS
+		fset *token.FileSet
+	}
+
+	sourceFile struct {
+		name   string
+		syntax *ast.File
 	}
 )
 
 func newProject(root string) *project {
 	return &project{
-		fsys:   os.DirFS(root),
-		fset:   token.NewFileSet(),
-		parsed: map[string]*ast.File{},
+		fsys: os.DirFS(root),
+		fset: token.NewFileSet(),
 	}
 }
 
@@ -85,6 +93,10 @@ func (p *project) filesIn(dir string) ([]string, error) {
 }
 
 func (p *project) walk(dir string) (files, dirs []string, err error) {
+	return p.walkSkipping(dir, isVersionControl)
+}
+
+func (p *project) walkSkipping(dir string, skip func(name string) bool) (files, dirs []string, err error) {
 	err = fs.WalkDir(p.fsys, dir, func(name string, entry fs.DirEntry, walkErr error) error {
 		if errors.Is(walkErr, fs.ErrNotExist) {
 			return nil
@@ -92,7 +104,7 @@ func (p *project) walk(dir string) (files, dirs []string, err error) {
 		if walkErr != nil {
 			return walkErr
 		}
-		if entry.IsDir() && entry.Name() == ".git" {
+		if entry.IsDir() && skip(entry.Name()) {
 			return fs.SkipDir
 		}
 		if entry.IsDir() {
@@ -108,10 +120,18 @@ func (p *project) walk(dir string) (files, dirs []string, err error) {
 	return files, dirs, nil
 }
 
+func isVersionControl(name string) bool {
+	return name == ".git"
+}
+
+func isNotSource(name string) bool {
+	return isVersionControl(name) || name == "testdata" || name == "vendor"
+}
+
 func (p *project) goFiles(dirs ...string) ([]string, error) {
 	var found []string
 	for _, dir := range dirs {
-		files, _, err := p.walk(dir)
+		files, _, err := p.walkSkipping(dir, isNotSource)
 		if err != nil {
 			return nil, err
 		}
@@ -124,20 +144,24 @@ func (p *project) goFiles(dirs ...string) ([]string, error) {
 	return found, nil
 }
 
-func (p *project) parse(rel string) (*ast.File, error) {
-	if file, ok := p.parsed[rel]; ok {
-		return file, nil
+func (p *project) parseAll(names []string, mode parser.Mode) ([]sourceFile, error) {
+	parsed := make([]sourceFile, 0, len(names))
+	for _, name := range names {
+		source, err := fs.ReadFile(p.fsys, name)
+		if err != nil {
+			return nil, fmt.Errorf("reading %s: %w", name, err)
+		}
+		syntax, err := parser.ParseFile(p.fset, name, source, mode)
+		if err != nil {
+			// A template or partial Go file must not stop the run for the rest of the project.
+			continue
+		}
+		parsed = append(parsed, sourceFile{
+			name:   name,
+			syntax: syntax,
+		})
 	}
-	source, err := fs.ReadFile(p.fsys, rel)
-	if err != nil {
-		return nil, fmt.Errorf("reading %s: %w", rel, err)
-	}
-	file, err := parser.ParseFile(p.fset, rel, source, parser.SkipObjectResolution)
-	if err != nil {
-		return nil, fmt.Errorf("parsing %s: %w", rel, err)
-	}
-	p.parsed[rel] = file
-	return file, nil
+	return parsed, nil
 }
 
 func (p *project) position(rel string, node ast.Node) string {

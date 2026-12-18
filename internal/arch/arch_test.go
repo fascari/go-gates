@@ -19,6 +19,7 @@ const (
 	httpClient    = "package loansclient\n\nimport \"net/http\"\n\nvar _ = http.Client{}\n"
 	handlerFile   = "internal/app/loans/handler/renew/handler.go"
 	routesStub    = "package renew\n\nfunc RegisterRoutes() {}\n"
+	warnW4NoSuite = "WARN   W4 external HTTP client but no per-operation e2e suite"
 )
 
 func conformingService() map[string]string {
@@ -95,32 +96,22 @@ func TestRun_ShouldSayNothingIsToCheckOutsideTheLayout(t *testing.T) {
 	require.Equal(t, "no internal/app: not a domain service layout; nothing to check\n", out.String())
 }
 
-func TestRun_ShouldReportWhatBreaksTheLayout(t *testing.T) {
+func TestRun_ShouldExitFailedWhenAnInvariantBreaks(t *testing.T) {
 	tests := []struct {
-		name     string
-		remove   []string
-		add      map[string]string
-		wantExit int
-		want     []string
+		name   string
+		remove []string
+		add    map[string]string
+		want   []string
 	}{
 		{
-			name:     "should error when internal/bootstrap is missing",
-			remove:   []string{bootstrapFile},
-			wantExit: 1,
-			want:     []string{"ERROR  U1 missing internal/bootstrap (base wiring layer)\n"},
+			name:   "should error when internal/bootstrap is missing",
+			remove: []string{bootstrapFile},
+			want:   []string{"ERROR  U1 missing internal/bootstrap (base wiring layer)\n"},
 		},
 		{
-			name:     "should error when no composition layer exists",
-			remove:   []string{modulesFile},
-			wantExit: 1,
-			want:     []string{"ERROR  U2 no composition layer (expected cmd/{app}/modules or uber/fx)\n"},
-		},
-		{
-			name:     "should accept fx as the composition layer",
-			remove:   []string{modulesFile},
-			add:      map[string]string{"cmd/app/main.go": "package main\n\nimport _ \"go.uber.org/fx\"\n"},
-			wantExit: 0,
-			want:     []string{"PASS   U2 composition wiring present (cmd/*/modules or fx)\n"},
+			name:   "should error when no composition layer exists",
+			remove: []string{modulesFile},
+			want:   []string{"ERROR  U2 no composition layer (expected cmd/{app}/modules or uber/fx)\n"},
 		},
 		{
 			name:   "should error when a domain has no domain layer",
@@ -129,14 +120,12 @@ func TestRun_ShouldReportWhatBreaksTheLayout(t *testing.T) {
 				"ERROR  U3 domain(s) without a domain/ layer\n",
 				"         internal/app/loans/\n",
 			},
-			wantExit: 1,
 		},
 		{
 			name: "should error when a use case file sits directly under usecase",
 			add: map[string]string{
 				"internal/app/loans/usecase/service.go": "package usecase\n",
 			},
-			wantExit: 1,
 			want: []string{
 				"ERROR  U4 monolithic use case file(s) directly under usecase/ (split into usecase/{op}/)\n",
 				"         internal/app/loans/usecase/service.go\n",
@@ -147,7 +136,6 @@ func TestRun_ShouldReportWhatBreaksTheLayout(t *testing.T) {
 			add: map[string]string{
 				"internal/app/loans/handler/handler.go": "package handler\n\nfunc RegisterRoutes() {}\n",
 			},
-			wantExit: 1,
 			want: []string{
 				"ERROR  U5 monolithic handler file(s) directly under handler/ (split into handler/{op}/)\n",
 				"         internal/app/loans/handler/handler.go\n",
@@ -158,7 +146,6 @@ func TestRun_ShouldReportWhatBreaksTheLayout(t *testing.T) {
 			add: map[string]string{
 				handlerFile: routesStub + "\ntype service interface {\n\tRenew()\n}\n",
 			},
-			wantExit: 1,
 			want: []string{
 				"ERROR  U6 handler-local interface (wrong-layer mocking; use the concrete use case)\n",
 				"         internal/app/loans/handler/renew/handler.go:5\n",
@@ -169,7 +156,6 @@ func TestRun_ShouldReportWhatBreaksTheLayout(t *testing.T) {
 			add: map[string]string{
 				"internal/app/loans/usecase/renew/renew_test.go": "package renew\n\ntype fakeRepo struct{}\n",
 			},
-			wantExit: 1,
 			want: []string{
 				"ERROR  U7 hand-written test double(s); generate mocks with mockery\n",
 				"         internal/app/loans/usecase/renew/renew_test.go:3\n",
@@ -187,7 +173,23 @@ func f() {
 }
 `,
 			},
-			wantExit: 1,
+			want: []string{
+				"ERROR  U8 field-by-field float assert(s) in handler tests; assert whole object vs golden testdata\n",
+				"         internal/app/loans/handler/renew/handler_test.go\n",
+			},
+		},
+		{
+			name: "should error when a handler test asserts floats with an InDelta variant",
+			add: map[string]string{
+				"internal/app/loans/handler/renew/handler_test.go": `package renew
+
+import "github.com/stretchr/testify/require"
+
+func f() {
+	require.InDeltaSlice(nil, nil, nil, 1)
+}
+`,
+			},
 			want: []string{
 				"ERROR  U8 field-by-field float assert(s) in handler tests; assert whole object vs golden testdata\n",
 				"         internal/app/loans/handler/renew/handler_test.go\n",
@@ -198,7 +200,6 @@ func f() {
 			add: map[string]string{
 				"pkg/client/client.go": "package client\n\nimport _ \"github.com/h2non/gock\"\n",
 			},
-			wantExit: 1,
 			want: []string{
 				"ERROR  U9 gock detected; use the httptest-based upstream stub " +
 					"(modern, dependency-free interception)\n",
@@ -209,7 +210,6 @@ func f() {
 			add: map[string]string{
 				handlerFile: packageRenew,
 			},
-			wantExit: 1,
 			want: []string{
 				"ERROR  U10 handler(s) without func RegisterRoutes (route must live next to its handler)\n",
 				"         internal/app/loans/handler/renew/handler.go\n",
@@ -220,12 +220,31 @@ func f() {
 			add: map[string]string{
 				modulesFile: "package modules\n\nfunc wire(r router) {\n\tr.Get(\"/loans\", nil)\n}\n",
 			},
-			wantExit: 1,
 			want: []string{
 				"ERROR  U10 module hardcodes route string(s); call each handler.RegisterRoutes instead\n",
 				"         cmd/app/modules/loans.go:4\n",
 			},
 		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, code := runService(t, tt.remove, tt.add)
+
+			require.Equal(t, 1, code, out)
+			for _, line := range tt.want {
+				require.Contains(t, out, line)
+			}
+		})
+	}
+}
+
+func TestRun_ShouldWarnWithoutFailingWhenAConcernIsOff(t *testing.T) {
+	tests := []struct {
+		name   string
+		remove []string
+		add    map[string]string
+		want   []string
+	}{
 		{
 			name:   "should warn when a service with use cases has no mockery config",
 			remove: []string{".mockery.yaml"},
@@ -256,30 +275,25 @@ func Router() {
 			want: []string{"WARN   W3 no structured logger detected (slog/zap/zerolog/pkg logger)\n"},
 		},
 		{
-			name: "should accept zap as the structured logger",
-			add: map[string]string{
-				bootstrapFile: `package bootstrap
-
-import (
-	"github.com/go-chi/chi/v5"
-	"go.uber.org/zap"
-)
-
-func Router() {
-	r := chi.NewRouter()
-	r.Use(nil)
-	_ = zap.NewNop
-}
-`,
-			},
-			want: []string{"PASS   W3 structured logger present\n"},
-		},
-		{
 			name: "should warn when an external HTTP client has no e2e suite",
 			add: map[string]string{
 				clientFile: httpClient,
 			},
-			want: []string{"WARN   W4 external HTTP client but no per-operation e2e suite"},
+			want: []string{warnW4NoSuite},
+		},
+		{
+			name: "should warn when an external request is built with a context",
+			add: map[string]string{
+				clientFile: "package loansclient\n\nimport \"net/http\"\n\nvar _ = http.NewRequestWithContext\n",
+			},
+			want: []string{warnW4NoSuite},
+		},
+		{
+			name: "should warn when a form is posted with the default client",
+			add: map[string]string{
+				clientFile: "package loansclient\n\nimport \"net/http\"\n\nvar _ = http.PostForm\n",
+			},
+			want: []string{warnW4NoSuite},
 		},
 		{
 			name: "should warn when an e2e package is misplaced",
@@ -310,21 +324,22 @@ func Router() {
 				clientFile:  httpClient,
 				e2eTestFile: "//go:build integration\n\npackage renew\n",
 			},
-			want: []string{"WARN   W4 external HTTP client but no per-operation e2e suite"},
-		},
-		{
-			name: "should pass when the e2e suite is placed and tagged",
-			add: map[string]string{
-				clientFile: httpClient,
-				"internal/testing/integration/harness.go": "package integration\n",
-				e2eTestFile: "//go:build integration\n\npackage renew\n",
-			},
-			want: []string{"PASS   W4 external HTTP client + per-operation e2e suite (correct location, tagged) present\n"},
+			want: []string{warnW4NoSuite},
 		},
 		{
 			name: "should warn when a database has no fixtures or integration tests",
 			add: map[string]string{
 				"internal/app/loans/repository/repository.go": "package repository\n\nimport _ \"database/sql\"\n",
+			},
+			want: []string{
+				"WARN   W5 database detected but missing fixtures dir and/or " +
+					"//go:build integration repository tests\n",
+			},
+		},
+		{
+			name: "should warn when a database subpackage has no fixtures or integration tests",
+			add: map[string]string{
+				"internal/app/loans/repository/driver.go": "package repository\n\nimport _ \"database/sql/driver\"\n",
 			},
 			want: []string{
 				"WARN   W5 database detected but missing fixtures dir and/or " +
@@ -365,15 +380,129 @@ func Router() {
 			add: map[string]string{
 				"internal/app/loans/handler/renew/errormapping.go": packageRenew,
 			},
-			want: []string{"WARN   W9 per-operation error-mapping file found under handler/{op}/"},
+			want: []string{
+				"WARN   W9 per-operation error-mapping file found under handler/{op}/",
+				"         internal/app/loans/handler/renew/errormapping.go\n",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, code := runService(t, tt.remove, tt.add)
+
+			require.Equal(t, 0, code, out)
+			for _, line := range tt.want {
+				require.Contains(t, out, line)
+			}
+		})
+	}
+}
+
+func TestRun_ShouldPassWhenAnAlternativeFollowsTheLayout(t *testing.T) {
+	tests := []struct {
+		name   string
+		remove []string
+		add    map[string]string
+		want   []string
+	}{
+		{
+			name:   "should accept fx as the composition layer",
+			remove: []string{modulesFile},
+			add:    map[string]string{"cmd/app/main.go": "package main\n\nimport _ \"go.uber.org/fx\"\n"},
+			want:   []string{"PASS   U2 composition wiring present (cmd/*/modules or fx)\n"},
+		},
+		{
+			name: "should accept zap as the structured logger",
+			add: map[string]string{
+				bootstrapFile: `package bootstrap
+
+import (
+	"github.com/go-chi/chi/v5"
+	"go.uber.org/zap"
+)
+
+func Router() {
+	r := chi.NewRouter()
+	r.Use(nil)
+	_ = zap.NewNop
+}
+`,
+			},
+			want: []string{"PASS   W3 structured logger present\n"},
+		},
+		{
+			name: "should pass when the e2e suite is placed and tagged",
+			add: map[string]string{
+				clientFile: httpClient,
+				"internal/testing/integration/harness.go": "package integration\n",
+				e2eTestFile: "//go:build integration\n\npackage renew\n",
+			},
+			want: []string{"PASS   W4 external HTTP client + per-operation e2e suite (correct location, tagged) present\n"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, code := runService(t, tt.remove, tt.add)
+
+			require.Equal(t, 0, code, out)
+			for _, line := range tt.want {
+				require.Contains(t, out, line)
+			}
+		})
+	}
+}
+
+func runService(t *testing.T, remove []string, add map[string]string) (string, int) {
+	t.Helper()
+	files := conformingService()
+	for _, name := range remove {
+		delete(files, name)
+	}
+	maps.Copy(files, add)
+	var out, errOut bytes.Buffer
+
+	code := Run(t.Context(), []string{writeTree(t, files)}, Env{
+		Stdout: &out,
+		Stderr: &errOut,
+	})
+
+	return out.String() + errOut.String(), code
+}
+
+func TestRun_ShouldNotAnalyzeGoFilesInTestdataAndVendor(t *testing.T) {
+	tests := []struct {
+		name string
+		add  map[string]string
+		want []string
+	}{
+		{
+			name: "should ignore a handler in testdata without RegisterRoutes",
+			add: map[string]string{
+				"internal/app/loans/handler/renew/testdata/handler.go": packageRenew,
+			},
+			want: []string{"PASS   U10 handlers expose RegisterRoutes and modules hardcode no routes\n"},
+		},
+		{
+			name: "should ignore a vendored handler without RegisterRoutes",
+			add: map[string]string{
+				"internal/app/loans/handler/renew/vendor/lib/handler.go": packageRenew,
+			},
+			want: []string{"PASS   U10 handlers expose RegisterRoutes and modules hardcode no routes\n"},
+		},
+		{
+			name: "should list an unparseable testdata file under W6 without parsing it",
+			add: map[string]string{
+				"internal/app/loans/testdata/factory.go": "{{ .Template }}\n",
+			},
+			want: []string{
+				"WARN   W6 Go file(s) under testdata/",
+				"         internal/app/loans/testdata/factory.go\n",
+			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			files := conformingService()
-			for _, name := range tt.remove {
-				delete(files, name)
-			}
 			maps.Copy(files, tt.add)
 			var out, errOut bytes.Buffer
 
@@ -382,10 +511,92 @@ func Router() {
 				Stderr: &errOut,
 			})
 
-			require.Equal(t, tt.wantExit, code, out.String()+errOut.String())
+			require.Equal(t, 0, code, out.String()+errOut.String())
 			for _, line := range tt.want {
 				require.Contains(t, out.String(), line)
 			}
+		})
+	}
+}
+
+func TestRun_ShouldSkipAGoFileThatDoesNotParse(t *testing.T) {
+	files := conformingService()
+	files["internal/app/loans/usecase/renew/broken.go"] = "{{ .Template }}\n"
+	var out, errOut bytes.Buffer
+
+	code := Run(t.Context(), []string{writeTree(t, files)}, Env{
+		Stdout: &out,
+		Stderr: &errOut,
+	})
+
+	require.Equal(t, 0, code, out.String()+errOut.String())
+	require.Contains(t, out.String(), "== Summary: 0 error(s), 0 warning(s) ==\n")
+}
+
+func TestRun_ShouldNotTreatModuleCallsOnOtherReceiversAsRoutes(t *testing.T) {
+	files := conformingService()
+	files[modulesFile] = `package modules
+
+import "net/http"
+
+func wire(v config) {
+	_ = v.Get("db.url")
+	_, _ = http.Get("https://example.com")
+}
+`
+	var out, errOut bytes.Buffer
+
+	code := Run(t.Context(), []string{writeTree(t, files)}, Env{
+		Stdout: &out,
+		Stderr: &errOut,
+	})
+
+	require.Equal(t, 0, code, out.String()+errOut.String())
+	require.Contains(t, out.String(), "PASS   U10 handlers expose RegisterRoutes and modules hardcode no routes\n")
+}
+
+func TestRun_ShouldPrintUsageForHelpFlags(t *testing.T) {
+	for _, flagName := range []string{"-h", "--help"} {
+		t.Run("should print usage and exit zero for "+flagName, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+
+			code := Run(t.Context(), []string{flagName}, Env{
+				Stdout: &out,
+				Stderr: &errOut,
+			})
+
+			require.Equal(t, 0, code)
+			require.Equal(t, usage, out.String())
+		})
+	}
+}
+
+func TestRun_ShouldRejectBadArguments(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{
+			name: "should reject an unknown flag",
+			args: []string{"--bogus"},
+		},
+		{
+			name: "should reject two project roots",
+			args: []string{".", ".."},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+
+			code := Run(t.Context(), tt.args, Env{
+				Stdout: &out,
+				Stderr: &errOut,
+			})
+
+			require.Equal(t, 2, code)
+			require.Empty(t, out.String())
+			require.Contains(t, errOut.String(), "Usage: go-gates arch [ROOT]")
 		})
 	}
 }
