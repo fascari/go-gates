@@ -27,7 +27,6 @@ const (
 type (
 	Assets struct {
 		KitGolangci string
-		StyleGreps  string
 	}
 
 	Env struct {

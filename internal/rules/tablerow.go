@@ -17,7 +17,7 @@ func OneLineRow() *analysis.Analyzer {
 		Run: func(pass *analysis.Pass) (any, error) {
 			inspectTests(pass, func(n ast.Node) {
 				row, ok := n.(*ast.CompositeLit)
-				if ok && isNamedRow(row) && isOnOneLine(pass, row) {
+				if ok && isNamedRow(row) && isOnOneLine(pass, row.Lbrace, row.Rbrace) {
 					pass.Report(diagnostic(row, codeOneLineRow, "table row must be a multiline literal"))
 				}
 			})
@@ -36,8 +36,4 @@ func isNamedRow(row *ast.CompositeLit) bool {
 	}
 	key, ok := field.Key.(*ast.Ident)
 	return ok && key.Name == "name"
-}
-
-func isOnOneLine(pass *analysis.Pass, row *ast.CompositeLit) bool {
-	return pass.Fset.Position(row.Lbrace).Line == pass.Fset.Position(row.Rbrace).Line
 }

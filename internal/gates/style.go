@@ -39,19 +39,15 @@ func (c *checker) styleFiles() []string {
 }
 
 func (c *checker) findings(ctx context.Context, files []string) ([]string, error) {
-	scripted, err := c.scriptFindings(ctx, files)
+	analyzed, err := c.analyzerFindings(ctx, files)
 	if err != nil {
 		return nil, err
 	}
-	analyzed, err := c.analyzerFindings(ctx, files)
-	if err != nil {
-		return scripted, err
-	}
 	unread, err := c.unreadFindings(ctx, files)
 	if err != nil {
-		return slices.Concat(scripted, analyzed), err
+		return analyzed, err
 	}
-	return slices.Concat(scripted, analyzed, unread), nil
+	return slices.Concat(analyzed, unread), nil
 }
 
 func countLevels(lines []string) (hard, soft int) {

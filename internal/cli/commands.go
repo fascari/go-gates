@@ -45,7 +45,6 @@ func runCheck(ctx context.Context, args []string, streams Streams) int {
 	return gates.Run(ctx, args, gates.Env{
 		Assets: gates.Assets{
 			KitGolangci: assets.KitGolangci,
-			StyleGreps:  assets.StyleGreps,
 		},
 		Stdout: streams.Out,
 		Stderr: streams.Err,

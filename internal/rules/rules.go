@@ -72,6 +72,15 @@ func catalog() []rule {
 			code:     codeBareIntegerKey,
 		},
 		{
+			analyzer: PackageDoc(),
+			code:     codePackageDoc,
+		},
+		{
+			analyzer: CollapsedBody(),
+			code:     codeCollapsedBody,
+			hard:     true,
+		},
+		{
 			analyzer: NestedAppend(),
 			code:     codeNestedAppend,
 			hard:     true,
@@ -113,6 +122,10 @@ func diagnosticAt(pos token.Pos, code, message string) analysis.Diagnostic {
 		Category: code,
 		Message:  message,
 	}
+}
+
+func isOnOneLine(pass *analysis.Pass, from, to token.Pos) bool {
+	return pass.Fset.Position(from).Line == pass.Fset.Position(to).Line
 }
 
 func inspectTests(pass *analysis.Pass, visit func(ast.Node)) {

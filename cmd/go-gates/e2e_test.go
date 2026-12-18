@@ -224,11 +224,12 @@ func TestCheck_ShouldGradeEachFixture(t *testing.T) {
 			fixture:  "violations",
 			wantExit: 1,
 			wantOutput: []string{
-				"FAIL     style rules (7 hard, 8 warn, 5 file(s) checked)",
+				"FAIL     style rules (7 hard, 5 warn, 5 file(s) checked)",
 				"HARD  S1   bad_name.go:1",
 				"HARD  S2   export_test.go:1",
 				"HARD  S3   rules_test.go:23",
 				"HARD  S6   rules_test.go:20",
+				"WARN  S11  lib.go:1",
 				"HARD  S8   lib.go:10",
 				"HARD  S13  lib.go:18",
 				"HARD  S17  rules_test.go:20",
@@ -300,7 +301,7 @@ func TestCheck_ShouldReportOnlyAddedLinesWithAddedOnly(t *testing.T) {
 		wantLine string
 	}{
 		{
-			name:     "should report a script rule when the change adds a function",
+			name:     "should report a collapsed body when the change adds a function",
 			before:   "package x\n\nfunc a() int { return 1 }\n",
 			after:    "package x\n\nfunc a() int { return 1 }\n\nfunc b() int { return 2 }\n",
 			wantOld:  "y.go:3",
@@ -459,7 +460,7 @@ func TestCheck_ShouldEnforceTheKitRulesTheGoVersionAllows(t *testing.T) {
 		deny      []string
 	}{
 		{
-			name:      "should catch the former style greps when go.mod allows them",
+			name:      "should catch the kit rules when go.mod allows them",
 			goVersion: "1.26",
 			want: []string{
 				`(?m)^\s+pointer_helper\.go:\d+:\d+: filename-format`,
