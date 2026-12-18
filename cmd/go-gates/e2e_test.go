@@ -68,7 +68,7 @@ func TestMain(m *testing.M) {
 func runSuite(m *testing.M) int {
 	dir, err := os.MkdirTemp("", "go-gates-e2e.*")
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		_, _ = fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	defer func() {
@@ -78,7 +78,7 @@ func runSuite(m *testing.M) int {
 	emptyConfigDir = filepath.Join(dir, "empty-config")
 	out, err := exec.CommandContext(context.Background(), "go", "build", "-o", binary, ".").CombinedOutput()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "building go-gates: %v\n%s", err, out)
+		_, _ = fmt.Fprintf(os.Stderr, "building go-gates: %v\n%s", err, out)
 		return 1
 	}
 	return m.Run()

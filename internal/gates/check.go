@@ -233,7 +233,7 @@ func (c *checker) exitCode() int {
 
 func (c *checker) formatGate(ctx context.Context) {
 	const title = "format (gofmt)"
-	var output strings.Builder
+	var output []string
 	for _, batch := range chunkByLength(c.files, argumentBudget) {
 		cmd := c.command(ctx, "gofmt", slices.Concat([]string{"-l", "--"}, batch)...)
 		var stdout, stderr strings.Builder
@@ -244,9 +244,9 @@ func (c *checker) formatGate(ctx context.Context) {
 			c.rep.fail(title, err.Error())
 			return
 		}
-		output.WriteString(stdout.String() + stderr.String())
+		output = append(output, stdout.String()+stderr.String())
 	}
-	unformatted := gatedLines(output.String(), c.files)
+	unformatted := gatedLines(strings.Join(output, ""), c.files)
 	if len(unformatted) == 0 {
 		c.rep.pass(title)
 		return
