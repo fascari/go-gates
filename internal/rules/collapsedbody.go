@@ -11,7 +11,7 @@ const (
 	messageCollapsedBody = "body collapsed onto the signature line; one statement per line"
 )
 
-func CollapsedBody() *analysis.Analyzer {
+func collapsedBody() *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name: "collapsedbody",
 		Doc:  "reports a function or closure body written on one line",

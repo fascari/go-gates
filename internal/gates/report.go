@@ -9,6 +9,7 @@ import (
 
 const (
 	excerptLines = 40
+	noLimit      = 0
 	indent       = "           "
 )
 
@@ -47,7 +48,7 @@ func (r *report) pass(title string) {
 func (r *report) passWithFindings(title, output string) {
 	r.pass(title)
 	r.record(title, output)
-	r.excerpt(output, excerptLines)
+	r.excerpt(output, noLimit)
 }
 
 func (r *report) skip(title string) {
@@ -59,10 +60,18 @@ func (r *report) warn(text string) {
 }
 
 func (r *report) fail(title, output string) {
+	r.failWithLimit(title, output, excerptLines)
+}
+
+func (r *report) failInFull(title, output string) {
+	r.failWithLimit(title, output, noLimit)
+}
+
+func (r *report) failWithLimit(title, output string, limit int) {
 	r.failed++
 	r.printf("FAIL     %s\n", title)
 	r.record(title, output)
-	r.excerpt(output, excerptLines)
+	r.excerpt(output, limit)
 }
 
 func (r *report) waived(title, output string) {

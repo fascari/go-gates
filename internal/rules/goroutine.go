@@ -3,6 +3,7 @@ package rules
 import (
 	"go/ast"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/types/typeutil"
@@ -19,7 +20,7 @@ type (
 	}
 )
 
-func GoroutineRecover() *analysis.Analyzer {
+func goroutineRecover() *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name: "goroutinerecover",
 		Doc:  "reports a goroutine that does not recover from a panic",
@@ -49,27 +50,23 @@ func runGoroutineRecover(pass *analysis.Pass) (any, error) {
 }
 
 func goroutineBody(pass *analysis.Pass, n ast.Node) ast.Expr {
-	switch n := n.(type) {
-	case *ast.GoStmt:
-		return n.Call.Fun
-	case *ast.CallExpr:
-		callee, ok := typeutil.Callee(pass.TypesInfo, n).(*types.Func)
-		if ok && startsGoroutine(callee) && len(n.Args) == 1 {
-			return n.Args[0]
-		}
-	default:
+	if stmt, isGo := n.(*ast.GoStmt); isGo {
+		return stmt.Call.Fun
+	}
+	call, isCall := n.(*ast.CallExpr)
+	if !isCall {
 		return nil
+	}
+	callee, ok := typeutil.Callee(pass.TypesInfo, call).(*types.Func)
+	if ok && startsGoroutine(callee) && len(call.Args) == 1 {
+		return call.Args[0]
 	}
 	return nil
 }
 
 func startsGoroutine(fn *types.Func) bool {
-	switch fn.FullName() {
-	case "(*sync.WaitGroup).Go", "(*golang.org/x/sync/errgroup.Group).Go":
-		return true
-	default:
-		return false
-	}
+	starters := []string{"(*sync.WaitGroup).Go", "(*golang.org/x/sync/errgroup.Group).Go"}
+	return slices.Contains(starters, fn.FullName())
 }
 
 func containsRecover(pass *analysis.Pass, fn ast.Expr, funcs recoverFuncs) bool {

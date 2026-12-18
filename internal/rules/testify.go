@@ -11,7 +11,7 @@ const (
 	testifyAssertPath = "github.com/stretchr/testify/assert"
 )
 
-func TestifyAssert() *analysis.Analyzer {
+func testifyAssert() *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name: "testifyassert",
 		Doc:  "reports a call into testify assert in a test",

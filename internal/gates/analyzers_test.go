@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -9,74 +10,153 @@ import (
 )
 
 func TestDecodeVet_ShouldCollectTheDiagnosticsOfEveryPackage(t *testing.T) {
+	stream := `{"example.com/a":{"nestedappend":[{"posn":"/r/a.go:3:4","category":"X1","message":"m1"}]}}
+{"example.com/b":{"goroutinerecover":[{"posn":"/r/b.go:5:1","category":"X2","message":"m2"}]}}`
+
+	got, err := decodeVet(strings.NewReader(stream))
+
+	require.NoError(t, err)
+	require.Equal(t, []vetDiagnostic{
+		{
+			Posn:     "/r/a.go:3:4",
+			Category: "X1",
+			Message:  "m1",
+		},
+		{
+			Posn:     "/r/b.go:5:1",
+			Category: "X2",
+			Message:  "m2",
+		},
+	}, got)
+}
+
+func TestDecodeVet_ShouldFailWhenTheStreamIsNotAnalyzerOutput(t *testing.T) {
 	tests := []struct {
 		name    string
 		stream  string
-		want    []vetDiagnostic
-		wantErr bool
+		wantErr string
 	}{
-		{
-			name: "should collect the diagnostics of each JSON object in the stream",
-			stream: `{"example.com/a":{"nestedappend":[{"posn":"/r/a.go:3:4","category":"X1","message":"m1"}]}}
-{"example.com/b":{"goroutinerecover":[{"posn":"/r/b.go:5:1","category":"X2","message":"m2"}]}}`,
-			want: []vetDiagnostic{
-				{
-					Posn:     "/r/a.go:3:4",
-					Category: "X1",
-					Message:  "m1",
-				},
-				{
-					Posn:     "/r/b.go:5:1",
-					Category: "X2",
-					Message:  "m2",
-				},
-			},
-		},
 		{
 			name:    "should fail when the output is not JSON",
 			stream:  "not json",
-			wantErr: true,
+			wantErr: "invalid character",
+		},
+		{
+			name:    "should name the analyzer when it failed instead of reporting",
+			stream:  `{"example.com/a":{"goroutinerecover":{"error":"boom"},"nestedappend":[]}}`,
+			wantErr: "analyzer goroutinerecover failed on example.com/a: boom",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := decodeVet(strings.NewReader(tt.stream))
+			_, err := decodeVet(strings.NewReader(tt.stream))
 
-			require.Equal(t, tt.wantErr, err != nil)
-			require.ElementsMatch(t, tt.want, got)
+			require.ErrorContains(t, err, tt.wantErr)
 		})
 	}
 }
 
 func TestChecker_Render_ShouldListEachFindingInScopeOnceInFileOrder(t *testing.T) {
-	c := &checker{root: "/r"}
-	reported := vetDiagnostic{
-		Posn:     "/r/b.go:9:2",
-		Category: "S15",
-		Message:  "nested append",
-	}
-	diagnostics := []vetDiagnostic{
-		reported,
-		{
-			Posn:     "/r/a.go:4:1",
-			Category: "S18",
-			Message:  "goroutine",
-		},
-		reported,
-		{
-			Posn:     "/r/gen.go:1:1",
-			Category: "S16",
-			Message:  "generated",
+	c := &checker{
+		root: "/r",
+		hardCodes: map[string]bool{
+			nestedAppend().category: true,
 		},
 	}
+	generated := vetDiagnostic{
+		Posn:     "/r/gen.go:1:1",
+		Category: "S16",
+		Message:  "generated",
+	}
+	diagnostics := []vetDiagnostic{vetOf(nestedAppend()), vetOf(unrecovered()), vetOf(nestedAppend()), generated}
 
-	got, err := c.render(t.Context(), diagnostics, []string{"a.go", "b.go"})
+	got, err := c.render(t.Context(), diagnostics, scopeOf(nestedAppend(), unrecovered()))
 
 	require.NoError(t, err)
-	require.Equal(t, []string{
-		"WARN  S18  a.go:4  goroutine",
-		"HARD  S15  b.go:9  nested append",
-	}, got)
+	require.Equal(t, []finding{unrecovered(), asHard(nestedAppend())}, got)
+}
+
+func TestChecker_Render_ShouldDemoteAHardRuleTheProjectWaived(t *testing.T) {
+	c := &checker{
+		root: "/r",
+		opts: options{
+			waive: waivers{nestedAppend().category},
+		},
+		hardCodes: map[string]bool{
+			nestedAppend().category: true,
+		},
+	}
+	waived := nestedAppend()
+	waived.waived = true
+
+	got, err := c.render(t.Context(), []vetDiagnostic{vetOf(nestedAppend())}, scopeOf(nestedAppend()))
+
+	require.NoError(t, err)
+	require.Equal(t, []finding{waived}, got)
+	require.Equal(t, "WARN  S15  b.go:9  nested append (waived by the project)", got[0].String())
+}
+
+func TestFinding_String_ShouldPrefixTheSeverity(t *testing.T) {
+	tests := []struct {
+		name    string
+		finding finding
+		want    string
+	}{
+		{
+			name:    "should say hard when the finding fails the gate",
+			finding: asHard(nestedAppend()),
+			want:    "HARD  S15  b.go:9  nested append",
+		},
+		{
+			name:    "should say warn when the finding does not fail the gate",
+			finding: unrecovered(),
+			want:    "WARN  S18  a.go:4  goroutine",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, tt.finding.String())
+		})
+	}
+}
+
+func nestedAppend() finding {
+	return finding{
+		file:     "b.go",
+		line:     9,
+		category: "S15",
+		message:  "nested append",
+	}
+}
+
+func unrecovered() finding {
+	return finding{
+		file:     "a.go",
+		line:     4,
+		category: "S18",
+		message:  "goroutine",
+	}
+}
+
+func asHard(f finding) finding {
+	f.hard = true
+	return f
+}
+
+func vetOf(f finding) vetDiagnostic {
+	return vetDiagnostic{
+		Posn:     fmt.Sprintf("/r/%s:%d:1", f.file, f.line),
+		Category: f.category,
+		Message:  f.message,
+	}
+}
+
+func scopeOf(found ...finding) map[string]bool {
+	scope := map[string]bool{}
+	for _, f := range found {
+		scope[f.file] = true
+	}
+	return scope
 }
 
 func TestChecker_UnreadFindings_ShouldFailWhenGoListFails(t *testing.T) {
@@ -87,7 +167,7 @@ func TestChecker_UnreadFindings_ShouldFailWhenGoListFails(t *testing.T) {
 		pkgs: []string{"./missing"},
 	}
 
-	_, err := c.unreadFindings(t.Context(), []string{"x.go"})
+	_, err := c.unreadFindings(t.Context(), map[string]bool{"x.go": true})
 
 	require.ErrorContains(t, err, "listing the files a build constraint excludes")
 }

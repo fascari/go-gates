@@ -16,7 +16,6 @@ import (
 	"strings"
 
 	"github.com/fascari/go-gates/internal/gitdiff"
-	"github.com/fascari/go-gates/internal/rules"
 )
 
 var (
@@ -25,9 +24,12 @@ var (
 
 type (
 	finding struct {
-		file string
-		line int
-		text string
+		file     string
+		line     int
+		category string
+		message  string
+		hard     bool
+		waived   bool
 	}
 
 	addedFilter struct {
@@ -41,9 +43,14 @@ type (
 		Category string `json:"category"`
 		Message  string `json:"message"`
 	}
+
+	analyzerResult struct {
+		diagnostics []vetDiagnostic
+		failure     string
+	}
 )
 
-func (c *checker) analyzerFindings(ctx context.Context, files []string) ([]string, error) {
+func (c *checker) analyzerFindings(ctx context.Context, scope map[string]bool) ([]finding, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("finding the go-gates executable: %w", err)
@@ -60,27 +67,50 @@ func (c *checker) analyzerFindings(ctx context.Context, files []string) ([]strin
 	if err != nil {
 		return nil, fmt.Errorf("reading the style analyzers output: %w", err)
 	}
-	return c.render(ctx, diagnostics, files)
+	return c.render(ctx, diagnostics, scope)
 }
 
 func decodeVet(r io.Reader) ([]vetDiagnostic, error) {
 	var diagnostics []vetDiagnostic
+	var failures []string
 	decoder := json.NewDecoder(r)
 	for {
-		var packages map[string]map[string][]vetDiagnostic
+		var packages map[string]map[string]analyzerResult
 		err := decoder.Decode(&packages)
 		if errors.Is(err, io.EOF) {
-			return diagnostics, nil
+			break
 		}
 		if err != nil {
 			return nil, err
 		}
-		for _, analyzers := range packages {
-			for _, found := range analyzers {
-				diagnostics = append(diagnostics, found...)
+		for pkg, analyzers := range packages {
+			for name, result := range analyzers {
+				if result.failure != "" {
+					failures = append(failures, fmt.Sprintf("analyzer %s failed on %s: %s", name, pkg, result.failure))
+				}
+				diagnostics = append(diagnostics, result.diagnostics...)
 			}
 		}
 	}
+	if len(failures) > 0 {
+		slices.Sort(failures)
+		return nil, errors.New(strings.Join(failures, "\n"))
+	}
+	return diagnostics, nil
+}
+
+func (r *analyzerResult) UnmarshalJSON(data []byte) error {
+	if !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
+		return json.Unmarshal(data, &r.diagnostics)
+	}
+	var failed struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(data, &failed); err != nil {
+		return err
+	}
+	r.failure = failed.Error
+	return nil
 }
 
 func (f addedFilter) has(ctx context.Context, file string, line int) (bool, error) {
@@ -95,21 +125,17 @@ func (f addedFilter) has(ctx context.Context, file string, line int) (bool, erro
 	return lines.Has(line), nil
 }
 
-func (c *checker) render(ctx context.Context, diagnostics []vetDiagnostic, files []string) ([]string, error) {
-	inScope := map[string]bool{}
-	for _, name := range files {
-		inScope[name] = true
-	}
+func (c *checker) render(ctx context.Context, diagnostics []vetDiagnostic, scope map[string]bool) ([]finding, error) {
 	added := addedFilter{
 		repo:  c.repo,
 		base:  c.opts.base,
 		cache: map[string]gitdiff.Lines{},
 	}
-	seen := map[string]bool{}
+	seen := map[finding]bool{}
 	var found []finding
 	for _, d := range diagnostics {
 		file, line, ok := c.locate(d.Posn)
-		if !ok || !inScope[file] {
+		if !ok || !scope[file] {
 			continue
 		}
 		if c.opts.addedOnly {
@@ -121,28 +147,16 @@ func (c *checker) render(ctx context.Context, diagnostics []vetDiagnostic, files
 				continue
 			}
 		}
-		text := c.formatFinding(d, file, line)
-		if !seen[text] {
-			seen[text] = true
-			found = append(found, finding{
-				file: file,
-				line: line,
-				text: text,
-			})
+		f := c.classify(d, file, line)
+		if !seen[f] {
+			seen[f] = true
+			found = append(found, f)
 		}
 	}
-	return sortedTexts(found), nil
-}
-
-func sortedTexts(found []finding) []string {
 	slices.SortFunc(found, func(a, b finding) int {
-		return cmp.Or(cmp.Compare(a.file, b.file), cmp.Compare(a.line, b.line), cmp.Compare(a.text, b.text))
+		return cmp.Or(cmp.Compare(a.file, b.file), cmp.Compare(a.line, b.line), cmp.Compare(a.String(), b.String()))
 	})
-	lines := make([]string, 0, len(found))
-	for _, f := range found {
-		lines = append(lines, f.text)
-	}
-	return lines
+	return found, nil
 }
 
 func (c *checker) locate(posn string) (file string, line int, ok bool) {
@@ -158,15 +172,28 @@ func (c *checker) locate(posn string) (file string, line int, ok bool) {
 	return filepath.ToSlash(rel), line, true
 }
 
-func (c *checker) formatFinding(d vetDiagnostic, file string, line int) string {
-	where := fmt.Sprintf("%-4s %s:%d  %s", d.Category, file, line, d.Message)
-	if c.opts.waive.has(d.Category) {
-		return "WARN  " + where + " (waived by the project)"
+func (c *checker) classify(d vetDiagnostic, file string, line int) finding {
+	isWaived := c.opts.waive.has(d.Category)
+	return finding{
+		file:     file,
+		line:     line,
+		category: d.Category,
+		message:  d.Message,
+		hard:     c.hardCodes[d.Category] && !isWaived,
+		waived:   isWaived,
 	}
-	if rules.IsHard(d.Category, c.rules) {
-		return "HARD  " + where
+}
+
+func (f finding) String() string {
+	level := "WARN"
+	if f.hard {
+		level = "HARD"
 	}
-	return "WARN  " + where
+	text := fmt.Sprintf("%s  %-4s %s:%d  %s", level, f.category, f.file, f.line, f.message)
+	if f.waived {
+		return text + " (waived by the project)"
+	}
+	return text
 }
 
 func (c *checker) buildFlags() []string {
@@ -176,28 +203,26 @@ func (c *checker) buildFlags() []string {
 	return nil
 }
 
-func (c *checker) unreadFindings(ctx context.Context, files []string) ([]string, error) {
+func (c *checker) unreadFindings(ctx context.Context, scope map[string]bool) ([]finding, error) {
 	args := []string{"list", "-f", `{{range .IgnoredGoFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}`}
 	args = slices.Concat(args, c.buildFlags(), c.pkgs)
 	out, err := c.capture(ctx, "go", args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing the files a build constraint excludes: %w\n%s", err, out)
 	}
-	inScope := map[string]bool{}
-	for _, name := range files {
-		inScope[name] = true
-	}
-	var lines []string
+	var found []finding
 	paths := strings.SplitSeq(out, "\n")
 	for path := range paths {
 		rel, err := filepath.Rel(c.root, path)
-		if path == "" || err != nil || !inScope[filepath.ToSlash(rel)] {
+		if path == "" || err != nil || !scope[filepath.ToSlash(rel)] {
 			continue
 		}
-		lines = append(lines, fmt.Sprintf(
-			"WARN  %-4s %s:1  not read by the analyzers: a build constraint excludes it (S15, S17 and S18 were not checked)",
-			"SKIP", filepath.ToSlash(rel),
-		))
+		found = append(found, finding{
+			file:     filepath.ToSlash(rel),
+			line:     1,
+			category: "SKIP",
+			message:  "not read by the analyzers: a build constraint excludes it, so the style rules were not checked",
+		})
 	}
-	return lines, nil
+	return found, nil
 }

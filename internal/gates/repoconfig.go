@@ -1,0 +1,125 @@
+package gates
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+)
+
+const (
+	nestedEnv = "GO_GATES_NESTED"
+	nestedOn  = "1"
+
+	notePrefix     = "config: "
+	noteNoFile     = notePrefix + "none (run the setup-go-skills skill)"
+	noteNoConfig   = notePrefix + "none (--no-config)"
+	noteCheckFlags = notePrefix + "not read, the check flags on the command line are used"
+	noteNested     = notePrefix + "not read, running inside a go-gates run"
+)
+
+var (
+	placeholder = regexp.MustCompile(`<[A-Za-z][A-Za-z0-9_-]*>`)
+)
+
+func hasPlaceholder(command string) bool {
+	return placeholder.MatchString(command)
+}
+
+func (c *checker) loadRepoConfig(ctx context.Context) error {
+	if note, skipped := c.unreadConfigNote(); skipped {
+		c.configNote = note
+		return nil
+	}
+	c.configNote = noteNoFile
+	path, err := c.configPath(ctx)
+	if err != nil || path == "" {
+		return err
+	}
+	text, err := os.ReadFile(path) //nolint:gosec // G304: reads the config the user named or the one named after the origin
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("reading %s: %w", path, err)
+	}
+	config, found := parseGoSection(string(text))
+	if !found {
+		c.configNote = fmt.Sprintf("%snone (%s has no ## Go section, run the setup-go-skills skill)", notePrefix, path)
+		return nil
+	}
+	if err := rejectPlaceholders(path, config.repoLints); err != nil {
+		return err
+	}
+	c.opts.use(config)
+	c.configNote = notePrefix + path
+	return nil
+}
+
+func (c *checker) unreadConfigNote() (string, bool) {
+	switch {
+	case c.opts.noConfig:
+		return noteNoConfig, true
+	case c.opts.explicitChecks:
+		return noteCheckFlags, true
+	case c.opts.config == "" && os.Getenv(nestedEnv) == nestedOn:
+		return noteNested, true
+	}
+	return "", false
+}
+
+func (c *checker) configPath(ctx context.Context) (string, error) {
+	if c.opts.config != "" {
+		return namedConfigPath(c.opts.config)
+	}
+	name, hasOrigin := c.repo.OriginName(ctx)
+	dir := skillsConfigDir()
+	if !hasOrigin || dir == "" {
+		return "", nil
+	}
+	return filepath.Join(dir, "repos", name+".md"), nil
+}
+
+func namedConfigPath(name string) (string, error) {
+	path, err := filepath.Abs(name)
+	if err != nil {
+		return "", fmt.Errorf("cannot use --config %s: %w", name, err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", fmt.Errorf("--config %s is not a file", path)
+	}
+	return path, nil
+}
+
+func skillsConfigDir() string {
+	if dir := os.Getenv("AGENT_SKILLS_CONFIG_DIR"); dir != "" {
+		return dir
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".config", "agent-skills")
+}
+
+func rejectPlaceholders(path string, commands []string) error {
+	found := slices.IndexFunc(commands, hasPlaceholder)
+	if found < 0 {
+		return nil
+	}
+	return fmt.Errorf("%s records a check with a placeholder, which cannot run as written: %s; "+
+		"rerun the setup-go-skills skill so the config holds runnable commands, or pass --repo-lint", path, commands[found])
+}
+
+func (o *options) use(config repoConfig) {
+	o.repoLints = config.repoLints
+	o.ciOnly = config.ciOnly
+	o.ciSources = config.ciSources
+	o.configDate = config.configDate
+	o.waive = config.waive
+}

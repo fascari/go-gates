@@ -22,6 +22,8 @@ const (
 	exitOK     = 0
 	exitFailed = 1
 	exitUsage  = 2
+
+	argumentBudget = 16 * 1024
 )
 
 type (
@@ -36,14 +38,17 @@ type (
 	}
 
 	checker struct {
-		opts   options
-		assets Assets
-		root   string
-		repo   gitdiff.Repo
-		files  []string
-		pkgs   []string
-		rep    *report
-		rules  rules.Project
+		opts       options
+		assets     Assets
+		root       string
+		repo       gitdiff.Repo
+		files      []string
+		pkgs       []string
+		rep        *report
+		rules      rules.Project
+		env        []string
+		hardCodes  map[string]bool
+		configNote string
 	}
 )
 
@@ -54,7 +59,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return exitOK
 	}
 	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "%v\n\n%s", err, usage)
+		_, _ = fmt.Fprintf(env.Stderr, "go-gates: %v\n\n%s", err, usage)
 		return exitUsage
 	}
 	c := &checker{
@@ -81,11 +86,28 @@ func Run(ctx context.Context, args []string, env Env) int {
 }
 
 func usageFailure(errOut io.Writer, err error) int {
-	_, _ = fmt.Fprintln(errOut, err)
+	_, _ = fmt.Fprintf(errOut, "go-gates: %v\n", err)
 	return exitUsage
 }
 
 func (c *checker) prepare(ctx context.Context) error {
+	if err := c.openRoot(); err != nil {
+		return err
+	}
+	if err := c.validateScope(ctx); err != nil {
+		return err
+	}
+	if err := c.loadRepoConfig(ctx); err != nil {
+		return err
+	}
+	if err := c.setUpRules(); err != nil {
+		return err
+	}
+	c.prepareEnv(ctx)
+	return c.scope(ctx)
+}
+
+func (c *checker) openRoot() error {
 	absolute, err := filepath.Abs(c.opts.root)
 	if err != nil {
 		return fmt.Errorf("cannot use --root %s: %w", c.opts.root, err)
@@ -96,28 +118,35 @@ func (c *checker) prepare(ctx context.Context) error {
 	}
 	c.root = root
 	c.repo = gitdiff.Open(root)
-	if err := c.requireModule(); err != nil {
-		return err
-	}
+	return c.requireModule()
+}
+
+func (c *checker) validateScope(ctx context.Context) error {
 	if c.opts.addedOnly && c.opts.base == "" {
 		return errors.New("--added-only needs --base")
 	}
 	if err := c.requireHistory(ctx); err != nil {
 		return err
 	}
-	if c.opts.base != "" {
-		if err := c.repo.CheckBase(ctx, c.opts.base); err != nil {
-			return fmt.Errorf("go-gates: --base %w", err)
-		}
+	if c.opts.base == "" {
+		return nil
 	}
+	if err := c.repo.CheckBase(ctx, c.opts.base); err != nil {
+		return fmt.Errorf("--base %w", err)
+	}
+	return nil
+}
+
+func (c *checker) setUpRules() error {
 	mocks, err := generatesMocks(c.root)
 	if err != nil {
-		return fmt.Errorf("go-gates: %w", err)
+		return err
 	}
 	c.rules = rules.Project{
 		GeneratesMocks: mocks,
 	}
-	return c.scope(ctx)
+	c.hardCodes = rules.HardCodes(c.rules)
+	return nil
 }
 
 func (c *checker) requireHistory(ctx context.Context) error {
@@ -126,29 +155,25 @@ func (c *checker) requireHistory(ctx context.Context) error {
 		return nil
 	}
 	if err := c.repo.RequireHistory(ctx); err != nil {
-		return fmt.Errorf("go-gates: %s %w; pass --all to check the whole module", c.root, err)
+		return fmt.Errorf("%s %w; pass --all to check the whole module", c.root, err)
 	}
 	return nil
 }
 
 func (c *checker) requireModule() error {
-	_, err := os.Stat(filepath.Join(c.root, "go.mod"))
+	gomod, err := os.ReadFile(filepath.Join(c.root, "go.mod"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("no go.mod in %s; not a Go module root", c.root)
 	}
 	if err != nil {
 		return fmt.Errorf("reading go.mod in %s: %w", c.root, err)
 	}
-	return c.refuseOwnModule()
+	return c.refuseOwnModule(gomod)
 }
 
-func (c *checker) refuseOwnModule() error {
+func (c *checker) refuseOwnModule(gomod []byte) error {
 	info, ok := debug.ReadBuildInfo()
 	if !ok || c.opts.rootGiven {
-		return nil
-	}
-	gomod, err := os.ReadFile(filepath.Join(c.root, "go.mod"))
-	if err != nil {
 		return nil
 	}
 	for line := range strings.SplitSeq(string(gomod), "\n") {
@@ -163,7 +188,7 @@ func (c *checker) scope(ctx context.Context) error {
 	if c.opts.all {
 		walked, err := walkGoFiles(c.root)
 		if err != nil {
-			return fmt.Errorf("go-gates: listing Go files: %w", err)
+			return fmt.Errorf("listing Go files: %w", err)
 		}
 		c.files = walked
 		c.pkgs = []string{"./..."}
@@ -171,7 +196,7 @@ func (c *checker) scope(ctx context.Context) error {
 	}
 	names, err := c.repo.ChangedFiles(ctx, c.opts.base)
 	if err != nil {
-		return fmt.Errorf("go-gates: %w", err)
+		return err
 	}
 	c.files = existingGoFiles(c.root, names)
 	c.pkgs = packagesOf(c.files)
@@ -180,6 +205,7 @@ func (c *checker) scope(ctx context.Context) error {
 
 func (c *checker) runGates(ctx context.Context) {
 	c.rep.printf("== go-gates :: %s :: %d package scope(s) ==\n", filepath.Base(c.root), len(c.pkgs))
+	c.rep.printf("%s\n", c.configNote)
 	gates := []func(context.Context){
 		c.formatGate,
 		c.vetGate,
@@ -207,16 +233,20 @@ func (c *checker) exitCode() int {
 
 func (c *checker) formatGate(ctx context.Context) {
 	const title = "format (gofmt)"
-	cmd := c.command(ctx, "gofmt", "-l", ".")
-	var stdout, stderr strings.Builder
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	if _, isExit := errors.AsType[*exec.ExitError](err); err != nil && !isExit {
-		c.rep.fail(title, err.Error())
-		return
+	var output strings.Builder
+	for _, batch := range chunkByLength(c.files, argumentBudget) {
+		cmd := c.command(ctx, "gofmt", slices.Concat([]string{"-l", "--"}, batch)...)
+		var stdout, stderr strings.Builder
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		if _, isExit := errors.AsType[*exec.ExitError](err); err != nil && !isExit {
+			c.rep.fail(title, err.Error())
+			return
+		}
+		output.WriteString(stdout.String() + stderr.String())
 	}
-	unformatted := gatedLines(stdout.String()+stderr.String(), c.files)
+	unformatted := gatedLines(output.String(), c.files)
 	if len(unformatted) == 0 {
 		c.rep.pass(title)
 		return
@@ -272,12 +302,12 @@ func (c *checker) warnStaleCISources(ctx context.Context) {
 		return
 	}
 	for _, source := range c.opts.ciSources {
-		changed, committed, err := c.repo.LastCommitDate(ctx, source)
+		changed, err := c.repo.LastCommitDate(ctx, source)
 		if err != nil {
 			c.rep.warn(fmt.Sprintf("cannot tell when CI file %s last changed: %v", source, err))
 			continue
 		}
-		if committed && changed > c.opts.configDate {
+		if changed > c.opts.configDate {
 			c.rep.warn(fmt.Sprintf(
 				"CI file %s changed on %s, after the checks were recorded on %s: rerun /setup-go-skills",
 				source, changed, c.opts.configDate,

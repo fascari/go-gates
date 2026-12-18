@@ -127,13 +127,12 @@ func (r Repo) AddedLines(ctx context.Context, base, file string) (Lines, error) 
 	return parseHunks(diff), nil
 }
 
-func (r Repo) LastCommitDate(ctx context.Context, path string) (string, bool, error) {
+func (r Repo) LastCommitDate(ctx context.Context, path string) (string, error) {
 	out, err := r.git(ctx, "log", "-1", "--no-show-signature", "--format=%cs", "--", path)
 	if err != nil {
-		return "", false, fmt.Errorf("reading the history of %s: %w", path, err)
+		return "", fmt.Errorf("reading the history of %s: %w", path, err)
 	}
-	date := strings.TrimSpace(out)
-	return date, date != "", nil
+	return strings.TrimSpace(out), nil
 }
 
 func (l Lines) Has(line int) bool {

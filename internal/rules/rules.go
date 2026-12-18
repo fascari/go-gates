@@ -4,7 +4,6 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -28,70 +27,70 @@ type (
 func catalog() []rule {
 	return []rule{
 		{
-			analyzer: FileName(),
+			analyzer: fileName(),
 			code:     codeFileName,
 			hard:     true,
 		},
 		{
-			analyzer: TestFileName(),
+			analyzer: testFileName(),
 			code:     codeTestFileName,
 			hard:     true,
 		},
 		{
-			analyzer: TestifyAssert(),
+			analyzer: testifyAssert(),
 			code:     codeTestifyAssert,
 			hard:     true,
 		},
 		{
-			analyzer: TimeNowInTest(),
+			analyzer: timeNowInTest(),
 			code:     codeTimeNowInTest,
 		},
 		{
-			analyzer: OneLineRow(),
+			analyzer: oneLineRow(),
 			code:     codeOneLineRow,
 			hard:     true,
 		},
 		{
-			analyzer: HandWrittenDouble(),
+			analyzer: handWrittenDouble(),
 			code:     codeHandWrittenDouble,
 			hardWith: func(project Project) bool {
 				return project.GeneratesMocks
 			},
 		},
 		{
-			analyzer: ExitOutsideMain(),
+			analyzer: exitOutsideMain(),
 			code:     codeExitOutsideMain,
 			hard:     true,
 		},
 		{
-			analyzer: TicketInTestName(),
+			analyzer: ticketInTestName(),
 			code:     codeTicketInTestName,
 		},
 		{
-			analyzer: BareIntegerKey(),
+			analyzer: bareIntegerKey(),
 			code:     codeBareIntegerKey,
 		},
 		{
-			analyzer: PackageDoc(),
+			analyzer: packageDoc(),
 			code:     codePackageDoc,
 		},
 		{
-			analyzer: CollapsedBody(),
+			analyzer: collapsedBody(),
 			code:     codeCollapsedBody,
 			hard:     true,
 		},
 		{
-			analyzer: NestedAppend(),
+			analyzer: nestedAppend(),
 			code:     codeNestedAppend,
 			hard:     true,
 		},
 		{
-			analyzer: OneLineLiteral(),
+			analyzer: oneLineLiteral(),
 			code:     codeOneLineLiteral,
 			hard:     true,
 		},
 		{
-			analyzer: GoroutineRecover(),
+			analyzer: goroutineRecover(),
 			code:     codeGoroutineRecover,
 		},
 	}
@@ -106,10 +105,13 @@ func All() []*analysis.Analyzer {
 	return analyzers
 }
 
-func IsHard(code string, project Project) bool {
-	return slices.ContainsFunc(catalog(), func(r rule) bool {
-		return r.code == code && (r.hard || (r.hardWith != nil && r.hardWith(project)))
-	})
+func HardCodes(project Project) map[string]bool {
+	rules := catalog()
+	hard := make(map[string]bool, len(rules))
+	for _, r := range rules {
+		hard[r.code] = r.hard || (r.hardWith != nil && r.hardWith(project))
+	}
+	return hard
 }
 
 func diagnostic(node ast.Node, code, message string) analysis.Diagnostic {

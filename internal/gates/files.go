@@ -104,3 +104,19 @@ func packagesOf(files []string) []string {
 	slices.Sort(dirs)
 	return slices.Compact(dirs)
 }
+
+func chunkByLength(names []string, limit int) [][]string {
+	var chunks [][]string
+	used := 0
+	for _, name := range names {
+		size := len(name) + 1
+		if len(chunks) == 0 || used+size > limit {
+			chunks = append(chunks, nil)
+			used = 0
+		}
+		last := len(chunks) - 1
+		chunks[last] = append(chunks[last], name)
+		used += size
+	}
+	return chunks
+}

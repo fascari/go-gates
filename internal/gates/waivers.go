@@ -18,10 +18,6 @@ type (
 	waivers []string
 )
 
-func (w *waivers) String() string {
-	return strings.Join(*w, ",")
-}
-
 func (w *waivers) Set(value string) error {
 	items := strings.SplitSeq(value, ",")
 	for item := range items {
@@ -32,13 +28,13 @@ func (w *waivers) Set(value string) error {
 	return nil
 }
 
-func (w *waivers) has(name string) bool {
-	return slices.Contains(*w, name)
+func (w waivers) has(name string) bool {
+	return slices.Contains(w, name)
 }
 
-func (w *waivers) linters() []string {
+func (w waivers) linters() []string {
 	var linters []string
-	for _, name := range *w {
+	for _, name := range w {
 		if name != waiveWholeGolangci && !styleCode.MatchString(name) {
 			linters = append(linters, name)
 		}

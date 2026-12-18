@@ -1,12 +1,10 @@
-package rules_test
+package rules
 
 import (
 	"testing"
-
-	"github.com/fascari/go-gates/internal/rules"
 )
 
-func TestGoroutineRecover_ShouldReportGoroutinesThatCannotContainAPanic(t *testing.T) {
+func TestGoroutineRecover_ShouldFlagOnlyGoroutinesThatCannotContainAPanic(t *testing.T) {
 	tests := []struct {
 		name  string
 		files map[string]string
@@ -150,7 +148,7 @@ func spawn() {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runAnalyzer(t, rules.GoroutineRecover(), tt.files)
+			runAnalyzer(t, goroutineRecover(), tt.files)
 		})
 	}
 }

@@ -99,3 +99,42 @@ func writeFile(t *testing.T, path, text string) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	require.NoError(t, os.WriteFile(path, []byte(text), 0o644))
 }
+
+func TestChunkByLength_ShouldKeepEachChunkWithinTheLimit(t *testing.T) {
+	tests := []struct {
+		name  string
+		names []string
+		limit int
+		want  [][]string
+	}{
+		{
+			name:  "should make no chunk when there are no names",
+			names: nil,
+			limit: 10,
+			want:  nil,
+		},
+		{
+			name:  "should keep every name in one chunk when they fit",
+			names: []string{"one.go", "two.go"},
+			limit: 20,
+			want:  [][]string{{"one.go", "two.go"}},
+		},
+		{
+			name:  "should start a new chunk when the next name passes the limit",
+			names: []string{"three.go", "four.go", "five.go"},
+			limit: 20,
+			want:  [][]string{{"three.go", "four.go"}, {"five.go"}},
+		},
+		{
+			name:  "should give a name longer than the limit a chunk of its own",
+			names: []string{"six.go", "seven-long-name.go", "eight.go"},
+			limit: 10,
+			want:  [][]string{{"six.go"}, {"seven-long-name.go"}, {"eight.go"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, chunkByLength(tt.names, tt.limit))
+		})
+	}
+}

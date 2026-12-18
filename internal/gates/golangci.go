@@ -3,6 +3,7 @@ package gates
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,13 +12,24 @@ import (
 	"strings"
 )
 
+const (
+	exitNoConfigFile = 6
+
+	flagPathMode = "--path-mode"
+)
+
 type (
 	golangciConfig struct {
 		args  []string
 		label string
 		dir   string
+		help  string
 	}
 )
+
+func (g golangciConfig) lists(flag string) bool {
+	return strings.Contains(g.help, flag)
+}
 
 func (g golangciConfig) close() {
 	if g.dir != "" {
@@ -26,7 +38,7 @@ func (g golangciConfig) close() {
 }
 
 func (c *checker) golangciGate(ctx context.Context) {
-	if _, err := exec.LookPath("golangci-lint"); err != nil {
+	if _, err := exec.LookPath(c.resolve("golangci-lint")); err != nil {
 		c.rep.skip("lint (golangci-lint not installed)")
 		return
 	}
@@ -36,6 +48,7 @@ func (c *checker) golangciGate(ctx context.Context) {
 		return
 	}
 	defer cfg.close()
+	cfg.help = c.runHelp(ctx)
 	title := "lint (golangci-lint, " + cfg.label + ")"
 	out, err := c.capture(ctx, "golangci-lint", c.golangciArgs(cfg)...)
 	out = strings.ReplaceAll(out, c.root+string(filepath.Separator), "")
@@ -49,8 +62,22 @@ func (c *checker) golangciGate(ctx context.Context) {
 	}
 }
 
+func reportFormats() []string {
+	return []string{"checkstyle", "code-climate", "html", "json", "junit-xml", "sarif", "tab", "teamcity"}
+}
+
 func (c *checker) golangciArgs(cfg golangciConfig) []string {
-	args := slices.Concat([]string{"run", "--path-mode", "abs"}, cfg.args)
+	args := []string{"run", "--fix=false", "--modules-download-mode=" + c.modulesMode()}
+	if cfg.lists(flagPathMode) {
+		args = append(args, flagPathMode, "abs")
+	}
+	for _, format := range reportFormats() {
+		flag := "--output." + format + ".path"
+		if cfg.lists(flag) {
+			args = append(args, flag+"="+os.DevNull)
+		}
+	}
+	args = slices.Concat(args, cfg.args)
 	linters := c.opts.waive.linters()
 	for _, linter := range linters {
 		args = append(args, "-D", linter)
@@ -61,27 +88,47 @@ func (c *checker) golangciArgs(cfg golangciConfig) []string {
 	return append(args, c.pkgs...)
 }
 
+func (c *checker) runHelp(ctx context.Context) string {
+	help, err := c.capture(ctx, "golangci-lint", "run", "--help")
+	if err != nil {
+		return ""
+	}
+	return help
+}
+
+func (c *checker) modulesMode() string {
+	_, err := os.Stat(filepath.Join(c.root, "vendor", "modules.txt"))
+	if err != nil {
+		return "readonly"
+	}
+	return "vendor"
+}
+
 func (c *checker) selectGolangci(ctx context.Context) (golangciConfig, error) {
-	if _, err := c.capture(ctx, "golangci-lint", "config", "path"); err == nil {
+	out, err := c.capture(ctx, "golangci-lint", "config", "path")
+	if err == nil {
 		return golangciConfig{
 			label: "project config",
 		}, nil
 	}
-	user := userGolangciPath()
-	if _, err := os.Stat(user); err == nil {
-		return golangciConfig{
-			args:  []string{"-c", user},
-			label: "user config",
-		}, nil
+	if exit, isExit := errors.AsType[*exec.ExitError](err); !isExit || exit.ExitCode() != exitNoConfigFile {
+		return golangciConfig{}, fmt.Errorf("reading the golangci-lint config: %w\n%s", err, out)
+	}
+	if user := userGolangciPath(); user != "" {
+		if _, err := os.Stat(user); err == nil {
+			return golangciConfig{
+				args:  []string{"-c", user},
+				label: "user config",
+			}, nil
+		}
 	}
 	return c.kitGolangci()
 }
 
 func userGolangciPath() string {
-	dir := os.Getenv("AGENT_SKILLS_CONFIG_DIR")
+	dir := skillsConfigDir()
 	if dir == "" {
-		home, _ := os.UserHomeDir()
-		dir = filepath.Join(home, ".config", "agent-skills")
+		return ""
 	}
 	return filepath.Join(dir, "golangci.yml")
 }

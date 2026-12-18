@@ -1,27 +1,34 @@
 package gates
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 )
 
 const (
-	flagModMod      = "-mod=mod"
+	modModValue     = "mod=mod"
 	flagModReadonly = "-mod=readonly"
 	waitDelay       = 5 * time.Second
 )
 
 func (c *checker) command(ctx context.Context, name string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: runs the commands the project's recorded config names
+	cmd := exec.CommandContext(ctx, c.resolve(name), args...) //nolint:gosec // G204: runs what the project's config names
 	cmd.Dir = c.root
-	cmd.Env = childEnv(os.Environ())
+	cmd.Env = c.env
 	cmd.WaitDelay = waitDelay
 	inOwnGroup(cmd)
 	return cmd
+}
+
+func (c *checker) resolve(name string) string {
+	dirs := filepath.SplitList(envValue(c.env, "PATH"))
+	return cmp.Or(findIn(dirs, name), name)
 }
 
 func (c *checker) capture(ctx context.Context, name string, args ...string) (string, error) {
@@ -29,28 +36,38 @@ func (c *checker) capture(ctx context.Context, name string, args ...string) (str
 	return strings.TrimRight(string(out), "\n"), err
 }
 
-// -mod=mod lets go commands rewrite the analyzed project's go.mod and go.sum.
-func childEnv(environ []string) []string {
-	const prefix = "GOFLAGS="
-	env := make([]string, 0, len(environ))
-	for _, entry := range environ {
-		flags, isGoFlags := strings.CutPrefix(entry, prefix)
-		if !isGoFlags {
-			env = append(env, entry)
-			continue
-		}
-		fields := strings.Fields(flags)
-		kept := slices.DeleteFunc(slices.Clone(fields), isModMod)
-		if len(kept) != len(fields) {
-			kept = append(kept, flagModReadonly)
-		}
-		env = append(env, prefix+strings.Join(kept, " "))
+// -mod=mod would let go commands rewrite the analyzed project's go.mod and go.sum.
+// GOFLAGS set with go env -w lives in a file, not in the environment, so the effective value comes from go env.
+func childEnv(environ []string, goflags string) []string {
+	env := slices.DeleteFunc(slices.Clone(environ), func(entry string) bool {
+		return strings.HasPrefix(entry, "GOFLAGS=")
+	})
+	fields := strings.Fields(goflags)
+	kept := slices.DeleteFunc(slices.Clone(fields), isModMod)
+	if len(kept) != len(fields) {
+		kept = append(kept, flagModReadonly)
 	}
-	return env
+	return append(env, "GOFLAGS="+strings.Join(kept, " "))
+}
+
+func (c *checker) prepareEnv(ctx context.Context) {
+	exe, _ := os.Executable()
+	c.env = beforeToolchainSwitch(os.Environ(), exe)
+	c.env = append(childEnv(c.env, c.effectiveGoFlags(ctx)), nestedEnv+"="+nestedOn)
+}
+
+func (c *checker) effectiveGoFlags(ctx context.Context) string {
+	cmd := c.command(ctx, "go", "env", "GOFLAGS")
+	cmd.Env = slices.Concat(cmd.Env, []string{"GOTOOLCHAIN=local"})
+	out, err := cmd.Output()
+	if err != nil {
+		return envValue(c.env, "GOFLAGS")
+	}
+	return strings.TrimSpace(string(out))
 }
 
 func isModMod(flag string) bool {
-	return flag == flagModMod
+	return strings.TrimLeft(flag, "-") == modModValue
 }
 
 func withError(output string, err error) string {

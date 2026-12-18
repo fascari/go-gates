@@ -16,7 +16,7 @@ var (
 	doubleName = regexp.MustCompile(`^(fake|stub|mock)[A-Za-z0-9_]*$`)
 )
 
-func HandWrittenDouble() *analysis.Analyzer {
+func handWrittenDouble() *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name: "handwrittendouble",
 		Doc:  "reports a fake, stub or mock struct written by hand in a test",
@@ -27,11 +27,15 @@ func HandWrittenDouble() *analysis.Analyzer {
 					return
 				}
 				_, isStruct := spec.Type.(*ast.StructType)
-				if isStruct && doubleName.MatchString(spec.Name.Name) {
+				if isStruct && IsDoubleName(spec.Name.Name) {
 					pass.Report(diagnostic(spec, codeHandWrittenDouble, doubleMessage))
 				}
 			})
 			return nil, nil
 		},
 	}
+}
+
+func IsDoubleName(name string) bool {
+	return doubleName.MatchString(name)
 }

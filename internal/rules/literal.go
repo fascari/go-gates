@@ -11,7 +11,7 @@ const (
 	codeOneLineLiteral = "S17"
 )
 
-func OneLineLiteral() *analysis.Analyzer {
+func oneLineLiteral() *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name: "onelineliteral",
 		Doc:  "reports a struct literal with two named fields on one line",

@@ -1,9 +1,7 @@
-package rules_test
+package rules
 
 import (
 	"testing"
-
-	"github.com/fascari/go-gates/internal/rules"
 )
 
 func TestNestedAppend_ShouldRespectTheGoVersion(t *testing.T) {
@@ -47,7 +45,7 @@ func nested(a, b, c []int) []int {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runAnalyzer(t, rules.NestedAppend(), tt.files)
+			runAnalyzer(t, nestedAppend(), tt.files)
 		})
 	}
 }

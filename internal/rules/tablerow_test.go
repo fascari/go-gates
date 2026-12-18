@@ -1,9 +1,7 @@
-package rules_test
+package rules
 
 import (
 	"testing"
-
-	"github.com/fascari/go-gates/internal/rules"
 )
 
 func TestOneLineRow_ShouldReportTableRowsOnOneLine(t *testing.T) {
@@ -39,7 +37,7 @@ func TestRows(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runAnalyzer(t, rules.OneLineRow(), tt.files)
+			runAnalyzer(t, oneLineRow(), tt.files)
 		})
 	}
 }

@@ -1,20 +1,12 @@
-package rules_test
+package rules
 
 import (
 	"testing"
-
-	"github.com/fascari/go-gates/internal/rules"
 )
 
 func TestExitOutsideMain_ShouldReportExitsOutsideMain(t *testing.T) {
-	tests := []struct {
-		name  string
-		files map[string]string
-	}{
-		{
-			name: "should report os.Exit and log.Fatal in a library but not in TestMain",
-			files: map[string]string{
-				sourceFile: `package sample
+	runAnalyzer(t, exitOutsideMain(), map[string]string{
+		sourceFile: `package sample
 
 import (
 	"log"
@@ -31,7 +23,7 @@ func Fatal() {
 	log.Println("fine")
 }
 `,
-				testFile: `package sample
+		testFile: `package sample
 
 import (
 	"os"
@@ -42,12 +34,5 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 `,
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			runAnalyzer(t, rules.ExitOutsideMain(), tt.files)
-		})
-	}
+	})
 }

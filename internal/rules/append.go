@@ -13,7 +13,7 @@ const (
 	codeNestedAppend = "S15"
 )
 
-func NestedAppend() *analysis.Analyzer {
+func nestedAppend() *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name: "nestedappend",
 		Doc:  "reports a nested append in a file whose Go version has slices.Concat",

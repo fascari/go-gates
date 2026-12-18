@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -172,27 +173,30 @@ func TestRepo_ChangedFiles_ShouldIgnoreRenameDetectionSettings(t *testing.T) {
 	require.Equal(t, []string{committedFile, "b.go"}, got)
 }
 
-func TestRepo_AddedLines_ShouldIgnoreUserDiffSettings(t *testing.T) {
+func TestRepo_AddedLines_ShouldReportOnlyLinesAddedSinceTheBase(t *testing.T) {
 	tests := []struct {
-		name  string
-		key   string
-		value string
+		name   string
+		config []string
 	}{
 		{
-			name:  "should read the hunks when git colors its diff",
-			key:   "color.diff",
-			value: "always",
+			name:   "should report only the added lines when git has no diff settings",
+			config: nil,
 		},
 		{
-			name:  "should read the hunks when an external diff tool is configured",
-			key:   "diff.external",
-			value: "true",
+			name:   "should report only the added lines when git colors its diff",
+			config: []string{"color.diff", "always"},
+		},
+		{
+			name:   "should report only the added lines when an external diff tool is configured",
+			config: []string{"diff.external", "true"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := newRepo(t)
-			runGit(t, repo.dir, "config", tt.key, tt.value)
+			if tt.config != nil {
+				runGit(t, repo.dir, slices.Concat([]string{"config"}, tt.config)...)
+			}
 			write(t, filepath.Join(repo.dir, committedFile), "package x\n\nvar a = 1\n\nvar b = 2\n")
 
 			got, err := repo.AddedLines(t.Context(), "HEAD", committedFile)
@@ -202,17 +206,6 @@ func TestRepo_AddedLines_ShouldIgnoreUserDiffSettings(t *testing.T) {
 			require.True(t, got.Has(5))
 		})
 	}
-}
-
-func TestRepo_AddedLines_ShouldReportOnlyLinesAddedSinceTheBase(t *testing.T) {
-	repo := newRepo(t)
-	write(t, filepath.Join(repo.dir, committedFile), "package x\n\nvar a = 1\n\nvar b = 2\n")
-
-	got, err := repo.AddedLines(t.Context(), "HEAD", committedFile)
-
-	require.NoError(t, err)
-	require.False(t, got.Has(3))
-	require.True(t, got.Has(5))
 }
 
 func TestRepo_AddedLines_ShouldTreatAnUntrackedFileAsAllAdded(t *testing.T) {
@@ -225,34 +218,31 @@ func TestRepo_AddedLines_ShouldTreatAnUntrackedFileAsAllAdded(t *testing.T) {
 	require.True(t, got.Has(1))
 }
 
-func TestRepo_LastCommitDate_ShouldFindTheLastCommitOfAFile(t *testing.T) {
+func TestRepo_LastCommitDate_ShouldReportTheLastCommitDateOfAFile(t *testing.T) {
 	repo := newRepo(t)
 	write(t, filepath.Join(repo.dir, "new.yml"), "x: 1\n")
 	tests := []struct {
-		name          string
-		path          string
-		wantCommitted bool
+		name     string
+		path     string
+		wantDate string
 	}{
 		{
-			name:          "should report the date when the file was committed",
-			path:          committedFile,
-			wantCommitted: true,
+			name:     "should report the date when the file was committed",
+			path:     committedFile,
+			wantDate: `^\d{4}-\d{2}-\d{2}$`,
 		},
 		{
-			name:          "should report none when the file was never committed",
-			path:          "new.yml",
-			wantCommitted: false,
+			name:     "should report an empty date when the file was never committed",
+			path:     "new.yml",
+			wantDate: `^$`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			date, committed, err := repo.LastCommitDate(t.Context(), tt.path)
+			date, err := repo.LastCommitDate(t.Context(), tt.path)
 
 			require.NoError(t, err)
-			require.Equal(t, tt.wantCommitted, committed)
-			if tt.wantCommitted {
-				require.Regexp(t, `^\d{4}-\d{2}-\d{2}$`, date)
-			}
+			require.Regexp(t, tt.wantDate, date)
 		})
 	}
 }

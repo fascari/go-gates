@@ -1,12 +1,10 @@
-package rules_test
+package rules
 
 import (
 	"testing"
-
-	"github.com/fascari/go-gates/internal/rules"
 )
 
-func TestPackageDoc_ShouldReportAPackageDocComment(t *testing.T) {
+func TestPackageDoc_ShouldFlagOnlyAPackageDocComment(t *testing.T) {
 	tests := []struct {
 		name  string
 		files map[string]string
@@ -34,7 +32,7 @@ package sample
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runAnalyzer(t, rules.PackageDoc(), tt.files)
+			runAnalyzer(t, packageDoc(), tt.files)
 		})
 	}
 }

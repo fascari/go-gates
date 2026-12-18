@@ -1,12 +1,10 @@
-package rules_test
+package rules
 
 import (
 	"testing"
-
-	"github.com/fascari/go-gates/internal/rules"
 )
 
-func TestCollapsedBody_ShouldReportABodyOnTheSignatureLine(t *testing.T) {
+func TestCollapsedBody_ShouldFlagOnlyABodyOnTheSignatureLine(t *testing.T) {
 	tests := []struct {
 		name  string
 		files map[string]string
@@ -63,7 +61,7 @@ func work() {}
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runAnalyzer(t, rules.CollapsedBody(), tt.files)
+			runAnalyzer(t, collapsedBody(), tt.files)
 		})
 	}
 }

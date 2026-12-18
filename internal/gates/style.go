@@ -8,53 +8,62 @@ import (
 )
 
 func (c *checker) styleGate(ctx context.Context) {
-	files := c.styleFiles()
-	var lines []string
+	scope := c.styleScope()
+	var found []finding
 	var err error
-	if len(files) > 0 {
-		lines, err = c.findings(ctx, files)
+	if len(scope) > 0 {
+		found, err = c.findings(ctx, scope)
 	}
 	if err != nil {
-		c.rep.fail("style rules", strings.Join(append(lines, err.Error()), "\n"))
+		c.rep.fail("style rules", strings.Join(append(lines(found), err.Error()), "\n"))
 		return
 	}
-	hard, soft := countLevels(lines)
-	title := fmt.Sprintf("style rules (%d hard, %d warn, %d file(s) checked)", hard, soft, len(files))
-	details := strings.Join(lines, "\n")
+	hard := countHard(found)
+	title := fmt.Sprintf("style rules (%d hard, %d warn, %d file(s) checked)", hard, len(found)-hard, len(scope))
+	details := strings.Join(lines(found), "\n")
 	if hard > 0 {
-		c.rep.fail(title, details)
+		c.rep.failInFull(title, details)
 		return
 	}
 	c.rep.passWithFindings(title, details)
 }
 
-func (c *checker) styleFiles() []string {
-	var files []string
+func (c *checker) styleScope() map[string]bool {
+	scope := map[string]bool{}
 	for _, name := range c.files {
 		if !isGenerated(c.root, name) {
-			files = append(files, name)
+			scope[name] = true
 		}
 	}
-	return files
+	return scope
 }
 
-func (c *checker) findings(ctx context.Context, files []string) ([]string, error) {
-	analyzed, err := c.analyzerFindings(ctx, files)
+func (c *checker) findings(ctx context.Context, scope map[string]bool) ([]finding, error) {
+	analyzed, err := c.analyzerFindings(ctx, scope)
 	if err != nil {
 		return nil, err
 	}
-	unread, err := c.unreadFindings(ctx, files)
+	unread, err := c.unreadFindings(ctx, scope)
 	if err != nil {
 		return analyzed, err
 	}
 	return slices.Concat(analyzed, unread), nil
 }
 
-func countLevels(lines []string) (hard, soft int) {
-	for _, line := range lines {
-		if strings.HasPrefix(line, "HARD") {
+func countHard(found []finding) int {
+	hard := 0
+	for _, f := range found {
+		if f.hard {
 			hard++
 		}
 	}
-	return hard, len(lines) - hard
+	return hard
+}
+
+func lines(found []finding) []string {
+	text := make([]string, 0, len(found))
+	for _, f := range found {
+		text = append(text, f.String())
+	}
+	return text
 }

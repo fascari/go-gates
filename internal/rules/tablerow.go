@@ -10,7 +10,7 @@ const (
 	codeOneLineRow = "S6"
 )
 
-func OneLineRow() *analysis.Analyzer {
+func oneLineRow() *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name: "onelinerow",
 		Doc:  "reports a table row written on one line",

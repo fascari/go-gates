@@ -18,7 +18,7 @@ var (
 	ticketInString = regexp.MustCompile(`[A-Z]{2,6}-[0-9]{2,6}`)
 )
 
-func TicketInTestName() *analysis.Analyzer {
+func ticketInTestName() *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name: "ticketintestname",
 		Doc:  "reports a ticket id in a test or subtest name",

@@ -1,4 +1,4 @@
-package rules_test
+package rules
 
 import (
 	"strings"
@@ -7,8 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/analysistest"
-
-	"github.com/fascari/go-gates/internal/rules"
 )
 
 const (
@@ -42,11 +40,11 @@ func (g *Group) Go(f func() error) {}
 `
 )
 
-func TestIsHard_ShouldMatchRuleSeverity(t *testing.T) {
+func TestHardCodes_ShouldMatchRuleSeverity(t *testing.T) {
 	tests := []struct {
 		name    string
 		code    string
-		project rules.Project
+		project Project
 		want    bool
 	}{
 		{
@@ -67,7 +65,7 @@ func TestIsHard_ShouldMatchRuleSeverity(t *testing.T) {
 		{
 			name: "should fail the gate when the project generates mocks and a double is hand-written",
 			code: "S7",
-			project: rules.Project{
+			project: Project{
 				GeneratesMocks: true,
 			},
 			want: true,
@@ -75,7 +73,7 @@ func TestIsHard_ShouldMatchRuleSeverity(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, rules.IsHard(tt.code, tt.project))
+			require.Equal(t, tt.want, HardCodes(tt.project)[tt.code])
 		})
 	}
 }

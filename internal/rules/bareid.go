@@ -17,7 +17,7 @@ var (
 	positiveInteger = regexp.MustCompile(`^[1-9][0-9]*$`)
 )
 
-func BareIntegerKey() *analysis.Analyzer {
+func bareIntegerKey() *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name: "bareintegerkey",
 		Doc:  "reports an ID field set to an integer literal in a test",

@@ -2,10 +2,10 @@ package gates
 
 import (
 	_ "embed"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"strings"
 )
 
 var (
@@ -28,14 +28,14 @@ type (
 		configDate  string
 		waive       waivers
 		addedOnly   bool
+
+		config         string
+		noConfig       bool
+		explicitChecks bool
 	}
 
 	stringList []string
 )
-
-func (l *stringList) String() string {
-	return strings.Join(*l, ",")
-}
 
 func (l *stringList) Set(value string) error {
 	*l = append(*l, value)
@@ -43,30 +43,58 @@ func (l *stringList) Set(value string) error {
 }
 
 func parseOptions(args []string) (options, error) {
-	opts := options{}
+	opts := options{
+		root: ".",
+	}
 	flags := flag.NewFlagSet("go-gates check", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	flags.Usage = func() {}
-	flags.StringVar(&opts.root, "root", ".", "")
+	explicit := func(set func(string) error) func(string) error {
+		return func(value string) error {
+			opts.explicitChecks = true
+			return set(value)
+		}
+	}
+	flags.Func("root", "", func(value string) error {
+		opts.root = value
+		opts.rootGiven = true
+		return nil
+	})
 	flags.StringVar(&opts.base, "base", "", "")
 	flags.BoolVar(&opts.all, "all", false, "")
 	flags.BoolVar(&opts.race, "race", false, "")
 	flags.BoolVar(&opts.integration, "integration", false, "")
 	flags.BoolVar(&opts.noTest, "no-test", false, "")
-	flags.Var(&opts.repoLints, "repo-lint", "")
-	flags.Var(&opts.ciOnly, "ci-only", "")
-	flags.Var(&opts.ciSources, "ci-source", "")
-	flags.StringVar(&opts.configDate, "config-date", "", "")
-	flags.Var(&opts.waive, "waive", "")
+	flags.Func("repo-lint", "", explicit(opts.repoLints.Set))
+	flags.Func("ci-only", "", explicit(opts.ciOnly.Set))
+	flags.Func("ci-source", "", explicit(opts.ciSources.Set))
+	flags.Func("config-date", "", explicit(func(value string) error {
+		opts.configDate = value
+		return nil
+	}))
+	flags.Func("waive", "", explicit(opts.waive.Set))
 	flags.BoolVar(&opts.addedOnly, "added-only", false, "")
+	flags.StringVar(&opts.config, "config", "", "")
+	flags.BoolVar(&opts.noConfig, "no-config", false, "")
 	if err := flags.Parse(args); err != nil {
 		return options{}, err
 	}
-	flags.Visit(func(f *flag.Flag) {
-		opts.rootGiven = opts.rootGiven || f.Name == "root"
-	})
 	if flags.NArg() > 0 {
 		return options{}, fmt.Errorf("unknown argument: %s", flags.Arg(0))
 	}
+	if err := opts.rejectContradictions(); err != nil {
+		return options{}, err
+	}
 	return opts, nil
+}
+
+func (o *options) rejectContradictions() error {
+	switch {
+	case o.config != "" && o.noConfig:
+		return errors.New("--config cannot be combined with --no-config")
+	case o.config != "" && o.explicitChecks:
+		return errors.New("--config cannot be combined with --repo-lint, --ci-only, --ci-source, --config-date or --waive, " +
+			"which take the place of the config file")
+	}
+	return nil
 }

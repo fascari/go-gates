@@ -1,26 +1,18 @@
-package rules_test
+package rules
 
 import (
 	"testing"
-
-	"github.com/fascari/go-gates/internal/rules"
 )
 
 func TestTestifyAssert_ShouldReportAssertCallsInTests(t *testing.T) {
-	tests := []struct {
-		name  string
-		files map[string]string
-	}{
-		{
-			name: "should report assert calls and accept the standard library",
-			files: map[string]string{
-				sourceFile: `package sample
+	runAnalyzer(t, testifyAssert(), map[string]string{
+		sourceFile: `package sample
 
 func value() int {
 	return 1
 }
 `,
-				testFile: `package sample
+		testFile: `package sample
 
 import (
 	"testing"
@@ -40,13 +32,6 @@ func TestStdlib(t *testing.T) {
 	}
 }
 `,
-				"github.com/stretchr/testify/assert/assert.go": testifyAssertStub,
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			runAnalyzer(t, rules.TestifyAssert(), tt.files)
-		})
-	}
+		"github.com/stretchr/testify/assert/assert.go": testifyAssertStub,
+	})
 }

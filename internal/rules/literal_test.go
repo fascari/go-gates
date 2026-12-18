@@ -1,9 +1,7 @@
-package rules_test
+package rules
 
 import (
 	"testing"
-
-	"github.com/fascari/go-gates/internal/rules"
 )
 
 func TestOneLineLiteral_ShouldReportStructLiteralsWithSeveralFieldsOnOneLine(t *testing.T) {
@@ -55,7 +53,7 @@ func maps() map[string]int {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runAnalyzer(t, rules.OneLineLiteral(), tt.files)
+			runAnalyzer(t, oneLineLiteral(), tt.files)
 		})
 	}
 }

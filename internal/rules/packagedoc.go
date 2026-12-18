@@ -11,7 +11,7 @@ const (
 	messagePackageDoc = "package doc comment; the package name is the documentation"
 )
 
-func PackageDoc() *analysis.Analyzer {
+func packageDoc() *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name: "packagedoc",
 		Doc:  "reports a package doc comment, since the package name is the documentation",

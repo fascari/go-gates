@@ -11,7 +11,7 @@ const (
 	codeExitOutsideMain = "S8"
 )
 
-func ExitOutsideMain() *analysis.Analyzer {
+func exitOutsideMain() *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name: "exitoutsidemain",
 		Doc:  "reports os.Exit and log.Fatal outside package main",

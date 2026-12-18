@@ -29,6 +29,33 @@ func TestReport_Fail_ShouldPrintAnExcerptAndLogEverything(t *testing.T) {
 	require.Contains(t, string(logged), "problem 59")
 }
 
+func TestReport_PassWithFindings_ShouldPrintEveryFinding(t *testing.T) {
+	rep, out := newTestReport(t)
+	var lines []string
+	for i := range 60 {
+		lines = append(lines, fmt.Sprintf("finding %d", i))
+	}
+
+	rep.passWithFindings("style rules", strings.Join(lines, "\n"))
+
+	require.Equal(t, 0, rep.failed)
+	require.Equal(t, 1+len(lines), strings.Count(out.String(), "\n"))
+	require.Contains(t, out.String(), indent+"finding 59\n")
+}
+
+func TestReport_FailInFull_ShouldPrintEveryLine(t *testing.T) {
+	rep, out := newTestReport(t)
+	var lines []string
+	for i := range 60 {
+		lines = append(lines, fmt.Sprintf("problem %d", i))
+	}
+
+	rep.failInFull("style rules", strings.Join(lines, "\n"))
+
+	require.Equal(t, 1, rep.failed)
+	require.Contains(t, out.String(), indent+"problem 59\n")
+}
+
 func newTestReport(t *testing.T) (*report, *bytes.Buffer) {
 	t.Helper()
 	var out bytes.Buffer

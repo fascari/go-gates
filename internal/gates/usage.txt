@@ -1,34 +1,73 @@
 Usage: go-gates check [--root DIR] [--base REF] [--all] [--race] [--integration] [--no-test]
                      [--repo-lint CMD]... [--ci-only NAME]... [--ci-source FILE]... [--config-date DATE]
-                     [--waive LIST] [--added-only]
+                     [--waive LIST] [--added-only] [--config FILE | --no-config]
 
-Deterministic quality gates for a Go change. They cost no model tokens.
+Runs quality gates on a Go change. Each gate passes or fails by a command's result, and no AI
+model is involved. go-gates never edits, formats or tidies the project it checks. The tests and
+any --repo-lint command do run, so whatever they do still happens.
 
-  --root DIR         project root (default: current directory)
+The change is the Go files that differ from HEAD, uncommitted and untracked ones included. With
+--base REF it is every Go file that differs from the merge base of REF and HEAD. When the change
+has no Go file, check prints a note and exits 0 without running any gate, unless --all is given.
+
+  --root DIR         project root, which must hold a go.mod (default: current directory)
   --base REF         compare against the merge base with REF instead of HEAD
   --all              check every package (./...) instead of the changed ones
   --race             run tests with the race detector
-  --integration      also run tests tagged "integration"
+  --integration      also run tests tagged "integration", and let the style rules read files
+                     with that tag
   --no-test          skip the test gate
-  --repo-lint CMD    a check the project's CI runs and that can run here, run from --root.
-                     It must pass. Repeat it for each such check.
+  --repo-lint CMD    a check the project's CI runs and that can run here, run with bash from
+                     --root. It must pass. Repeat it for each such check.
   --ci-only NAME     a check the project's CI runs and that cannot run here. It is printed as
                      NOT RUN and counted in the summary, never as a pass. Repeatable.
   --ci-source FILE   a CI file the checks were read from. With --config-date, warns when FILE
                      changed after that date, since the recorded checks may be stale.
-  --config-date D    the date (YYYY-MM-DD) the project's checks were recorded
+  --config-date DATE the date (YYYY-MM-DD) the project's checks were recorded
   --waive LIST       comma-separated style codes (S7), golangci linters (gochecknoglobals), or
                      golangci-lint for the whole gate, that the project recorded as its
                      convention. A waived gate warns.
   --added-only       with --base, report style findings only on added lines
+  --config FILE      read the project's checks from FILE instead of the default path, also inside a
+                     go-gates run. A relative FILE is resolved against the current directory. It
+                     cannot be combined with --no-config or a check flag below: exit 2.
+  --no-config        read no config file
 
-Each gate prints its first 40 lines. The full output of every gate is kept in the log file named
-in the summary. Gates, in order: format, vet, project checks, golangci-lint, style rules, tests.
+The project's checks, CI files, waivers and recording date come from the "## Go" section of
+${AGENT_SKILLS_CONFIG_DIR:-$HOME/.config/agent-skills}/repos/<owner>-<repo>.md, where <owner>-<repo>
+comes from the origin remote. The setup-go-skills skill writes that section. It holds:
+  CI checks:   bullets. "- CI only: <name> (CI: file:line), <why>" is a --ci-only. Any other bullet,
+               minus its trailing " (CI: file:line)", is a --repo-lint.
+  CI sources:  space separated files, the --ci-source values.
+  Updated:     the --config-date.
+  Waivers:     bullets "- <code or linter>: <reason>". The part before the first colon is a --waive.
+               "Waivers: none" means no waivers.
+The second line of the output names the file used, or says why none was. Any of --repo-lint,
+--ci-only, --ci-source, --config-date and --waive takes the place of the file, which is then not
+read. Inside a go-gates run (a --repo-lint command that runs go-gates again, which sets
+GO_GATES_NESTED=1) the default file is not read either, which stops a project check that runs
+go-gates on its own project from running forever. A --config FILE is still read there.
+A check in the file that holds a placeholder such as <service> cannot run as written, so check
+exits 2 before any gate. Rerun the setup-go-skills skill or pass --repo-lint.
 
-golangci-lint uses the project's config, else the user's ~/.config/agent-skills/golangci.yml
-(or $AGENT_SKILLS_CONFIG_DIR/golangci.yml), else the kit's default, never golangci's bare
-defaults. The output names which. Without --all it reports only findings on lines the change
-adds or edits.
+Gates, in order: format (gofmt), vet, project checks, golangci-lint, style rules, tests. Each
+gate prints its first 40 lines. The full output of every gate is kept in the log file named in
+the summary.
+
+golangci-lint is optional: the gate is SKIPPED when it is not installed. It uses the project's
+config, else the user's ~/.config/agent-skills/golangci.yml (or $AGENT_SKILLS_CONFIG_DIR/
+golangci.yml), else the kit's default, never golangci's bare defaults. The kit's default is the
+config bundled in this binary: print it with go-gates golangci-config. The output names which
+config ran. Without --all it reports only findings on lines the change adds or edits.
+golangci-lint runs with --fix=false and --modules-download-mode=readonly (vendor when the project
+has vendor/modules.txt), and every report format but text goes to the null device, whatever the
+config asks for.
+
+The style rules have codes such as S1 and S15. A HARD finding fails the gate and a WARN finding
+does not. The README lists every code: https://github.com/fascari/go-gates#style-rules
 
 Exit: 0 when no gate failed, 1 when one did or the run was interrupted (SIGINT or SIGTERM stops
-the running gate and its processes), 2 on a usage error such as an unknown --base ref.
+the running gate and its processes, and a second one ends go-gates at once), 2 on a usage error
+such as an unknown --base ref, a root that is not a Go module, a --config that is not a file or
+cannot be read, a --config together with --no-config or a check flag, or a placeholder in a
+recorded check.

@@ -10,7 +10,7 @@ const (
 	codeTimeNowInTest = "S5"
 )
 
-func TimeNowInTest() *analysis.Analyzer {
+func timeNowInTest() *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name: "timenowintest",
 		Doc:  "reports time.Now in a test",
