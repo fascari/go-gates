@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"example.com/violations/assert"
+	"github.com/stretchr/testify/assert"
 )
 
 type fakeRepo struct{}

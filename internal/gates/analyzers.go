@@ -163,7 +163,7 @@ func (c *checker) formatFinding(d vetDiagnostic, file string, line int) string {
 	if c.opts.waive.has(d.Category) {
 		return "WARN  " + where + " (waived by the project)"
 	}
-	if rules.IsHard(d.Category) {
+	if rules.IsHard(d.Category, c.rules) {
 		return "HARD  " + where
 	}
 	return "WARN  " + where

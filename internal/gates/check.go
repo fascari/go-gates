@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/fascari/go-gates/internal/gitdiff"
+	"github.com/fascari/go-gates/internal/rules"
 )
 
 const (
@@ -43,6 +44,7 @@ type (
 		files  []string
 		pkgs   []string
 		rep    *report
+		rules  rules.Project
 	}
 )
 
@@ -108,6 +110,13 @@ func (c *checker) prepare(ctx context.Context) error {
 		if err := c.repo.CheckBase(ctx, c.opts.base); err != nil {
 			return fmt.Errorf("go-gates: --base %w", err)
 		}
+	}
+	mocks, err := generatesMocks(c.root)
+	if err != nil {
+		return fmt.Errorf("go-gates: %w", err)
+	}
+	c.rules = rules.Project{
+		GeneratesMocks: mocks,
 	}
 	return c.scope(ctx)
 }
