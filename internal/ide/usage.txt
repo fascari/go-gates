@@ -1,0 +1,13 @@
+Usage: go-gates ide --url URL --project DIR FILE...
+
+Runs the IDE's get_file_problems inspection on each file through its MCP server, over plain
+JSON-RPC on HTTP. The server may answer with a JSON body or with an event stream.
+
+  --url URL        the IDE's MCP endpoint, for example http://127.0.0.1:64422/stream
+  --project DIR    absolute path of the project root open in the IDE
+  FILE...          paths relative to the project root
+
+Output: one line per file, "PASS  file" or "FAIL  file  <problems as JSON>".
+
+Exit: 0 when no file has a problem, 1 when one has, 2 when the server cannot be reached or
+answers with an HTTP error or a body that cannot be read, or on a usage error.

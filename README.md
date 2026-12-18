@@ -34,6 +34,12 @@ Print the golangci-lint config used when neither the project nor the user has on
 go-gates golangci-config
 ```
 
+Run the IDE's file inspection through its MCP server, with no `curl` or `python3`. The exit code is 0 when no file has a problem, 1 when one has and 2 when the server cannot be read:
+
+```bash
+go-gates ide --url http://127.0.0.1:64422/stream --project "$PWD" internal/ide/ide.go
+```
+
 ## Develop
 
 ```bash

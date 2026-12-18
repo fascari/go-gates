@@ -7,6 +7,7 @@ import (
 
 	"github.com/fascari/go-gates/internal/assets"
 	"github.com/fascari/go-gates/internal/gates"
+	"github.com/fascari/go-gates/internal/ide"
 )
 
 type (
@@ -23,6 +24,11 @@ func commands() []command {
 			name:    "check",
 			summary: "run the gates on the files a change touches, see go-gates check -h",
 			run:     runCheck,
+		},
+		{
+			name:    "ide",
+			summary: "run the IDE's file inspection over its MCP server, see go-gates ide -h",
+			run:     runIDE,
 		},
 		{
 			name:    "golangci-config",
@@ -46,6 +52,13 @@ func runCheck(ctx context.Context, args []string, streams Streams) int {
 		Assets: gates.Assets{
 			KitGolangci: assets.KitGolangci,
 		},
+		Stdout: streams.Out,
+		Stderr: streams.Err,
+	})
+}
+
+func runIDE(ctx context.Context, args []string, streams Streams) int {
+	return ide.Run(ctx, args, ide.Env{
 		Stdout: streams.Out,
 		Stderr: streams.Err,
 	})
