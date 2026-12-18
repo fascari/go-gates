@@ -252,8 +252,9 @@ func TestRepo_LastCommitDate_ShouldFindTheLastCommitOfAFile(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			date, committed := repo.LastCommitDate(t.Context(), tt.path)
+			date, committed, err := repo.LastCommitDate(t.Context(), tt.path)
 
+			require.NoError(t, err)
 			require.Equal(t, tt.wantCommitted, committed)
 			if tt.wantCommitted {
 				require.Regexp(t, `^\d{4}-\d{2}-\d{2}$`, date)

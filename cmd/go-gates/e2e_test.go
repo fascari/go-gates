@@ -101,6 +101,38 @@ func TestCheck_ShouldStopWithAUsageError(t *testing.T) {
 	}
 }
 
+func TestCheck_ShouldExplainAMissingHistoryInOneLine(t *testing.T) {
+	noCommits := newModule(t, "", nil)
+	git(t, noCommits, "init", "-q")
+	tests := []struct {
+		name    string
+		root    string
+		wantOut string
+	}{
+		{
+			name:    "should name the cause when the root is outside git",
+			root:    newModule(t, "", nil),
+			wantOut: "is not inside a git work tree; pass --all to check the whole module\n",
+		},
+		{
+			name:    "should name the cause when the repository has no commits",
+			root:    noCommits,
+			wantOut: "has no commits yet; pass --all to check the whole module\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, exit := check(t, invocation{
+				root: tt.root,
+			})
+
+			require.Equal(t, 2, exit, out)
+			require.Equal(t, 1, strings.Count(out, "\n"), out)
+			require.True(t, strings.HasSuffix(out, tt.wantOut), out)
+		})
+	}
+}
+
 func TestCheck_ShouldReportNothingToDoWhenNoGoFileChanged(t *testing.T) {
 	out, exit := check(t, invocation{
 		root: newRepo(t, "1.22", nil),
@@ -628,6 +660,15 @@ func TestCheck_ShouldWarnWhenACIFileChangedAfterTheChecksWereRecorded(t *testing
 	require.Regexp(t,
 		`WARN     CI file ci\.yml changed on \d{4}-\d{2}-\d{2}, after the checks were recorded on 2000-01-01`, stale)
 	require.NotContains(t, fresh, "CI file ci.yml changed")
+}
+
+func TestCheck_ShouldWarnWhenTheHistoryOfACIFileCannotBeRead(t *testing.T) {
+	out, _ := check(t, invocation{
+		root: newModule(t, "1.26", nil),
+		args: withoutLintAndTests("--ci-source", "ci.yml", "--config-date", "2026-01-01"),
+	})
+
+	require.Contains(t, out, "WARN     cannot tell when CI file ci.yml last changed")
 }
 
 func TestGoRun_ShouldNameTheRealExitCodeOnStderr(t *testing.T) {

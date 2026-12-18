@@ -100,12 +100,26 @@ func (c *checker) prepare(ctx context.Context) error {
 	if c.opts.addedOnly && c.opts.base == "" {
 		return errors.New("--added-only needs --base")
 	}
+	if err := c.requireHistory(ctx); err != nil {
+		return err
+	}
 	if c.opts.base != "" {
 		if err := c.repo.CheckBase(ctx, c.opts.base); err != nil {
 			return fmt.Errorf("go-gates: --base %w", err)
 		}
 	}
 	return c.scope(ctx)
+}
+
+func (c *checker) requireHistory(ctx context.Context) error {
+	needsHistory := !c.opts.all || c.opts.base != ""
+	if !needsHistory {
+		return nil
+	}
+	if err := c.repo.RequireHistory(ctx); err != nil {
+		return fmt.Errorf("go-gates: %s %w; pass --all to check the whole module", c.root, err)
+	}
+	return nil
 }
 
 func (c *checker) requireModule() error {
@@ -119,8 +133,6 @@ func (c *checker) requireModule() error {
 	return c.refuseOwnModule()
 }
 
-// With go run -C the working directory is the tool's own module, so a forgotten --root would
-// gate the tool itself and say nothing.
 func (c *checker) refuseOwnModule() error {
 	info, ok := debug.ReadBuildInfo()
 	if !ok || c.opts.rootGiven {
@@ -239,7 +251,11 @@ func (c *checker) warnStaleCISources(ctx context.Context) {
 		return
 	}
 	for _, source := range c.opts.ciSources {
-		changed, committed := c.repo.LastCommitDate(ctx, source)
+		changed, committed, err := c.repo.LastCommitDate(ctx, source)
+		if err != nil {
+			c.rep.warn(fmt.Sprintf("cannot tell when CI file %s last changed: %v", source, err))
+			continue
+		}
 		if committed && changed > c.opts.configDate {
 			c.rep.warn(fmt.Sprintf(
 				"CI file %s changed on %s, after the checks were recorded on %s: rerun /setup-go-skills",

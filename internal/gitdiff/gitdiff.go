@@ -14,10 +14,12 @@ import (
 
 var (
 	hunkHeader = regexp.MustCompile(`(?m)^@@ -\S+ \+(\d+)(?:,(\d+))? @@`)
+
+	ErrNoWorkTree = errors.New("is not inside a git work tree")
+	ErrNoCommits  = errors.New("has no commits yet")
 )
 
 type (
-	// Every path a Repo takes or returns is relative to its directory.
 	Repo struct {
 		dir string
 	}
@@ -32,7 +34,24 @@ func Open(dir string) Repo {
 	return Repo{dir: dir}
 }
 
-// An unknown base must stop a run, because an empty diff would read as nothing to check.
+func (r Repo) RequireHistory(ctx context.Context) error {
+	_, err := r.git(ctx, "rev-parse", "--is-inside-work-tree")
+	if exitedWith(err, 128) {
+		return ErrNoWorkTree
+	}
+	if err != nil {
+		return fmt.Errorf("locating the git work tree: %w", err)
+	}
+	_, err = r.git(ctx, "rev-parse", "--verify", "--quiet", "HEAD")
+	if exitedWith(err, 1) {
+		return ErrNoCommits
+	}
+	if err != nil {
+		return fmt.Errorf("reading HEAD: %w", err)
+	}
+	return nil
+}
+
 func (r Repo) CheckBase(ctx context.Context, base string) error {
 	_, err := r.git(ctx, "rev-parse", "--verify", "--quiet", base+"^{commit}")
 	if exitedWith(err, 1) {
@@ -56,7 +75,6 @@ func exitedWith(err error, code int) bool {
 	return ok && exitErr.ExitCode() == code
 }
 
-// ChangedFiles also lists untracked files, and compares against HEAD when base is empty.
 func (r Repo) ChangedFiles(ctx context.Context, base string) ([]string, error) {
 	against := []string{"HEAD"}
 	if base != "" {
@@ -85,7 +103,6 @@ func (r Repo) ChangedFiles(ctx context.Context, base string) ([]string, error) {
 	return slices.Compact(files), nil
 }
 
-// AddedLines counts a file that is untracked or absent from the merge base as added in full.
 func (r Repo) AddedLines(ctx context.Context, base, file string) (Lines, error) {
 	mergeBase, err := r.git(ctx, "merge-base", base, "HEAD")
 	if err != nil {
@@ -110,11 +127,13 @@ func (r Repo) AddedLines(ctx context.Context, base, file string) (Lines, error) 
 	return parseHunks(diff), nil
 }
 
-// LastCommitDate returns false when no commit touched path.
-func (r Repo) LastCommitDate(ctx context.Context, path string) (string, bool) {
+func (r Repo) LastCommitDate(ctx context.Context, path string) (string, bool, error) {
 	out, err := r.git(ctx, "log", "-1", "--no-show-signature", "--format=%cs", "--", path)
+	if err != nil {
+		return "", false, fmt.Errorf("reading the history of %s: %w", path, err)
+	}
 	date := strings.TrimSpace(out)
-	return date, err == nil && date != ""
+	return date, date != "", nil
 }
 
 func (l Lines) Has(line int) bool {
@@ -137,7 +156,6 @@ func parseHunks(diff string) Lines {
 	return lines
 }
 
-// An empty listing is how git says the path is not there, and a failure of git stays an error.
 func (r Repo) listed(ctx context.Context, args ...string) (bool, error) {
 	out, err := r.git(ctx, args...)
 	return strings.TrimSpace(out) != "", err
