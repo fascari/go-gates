@@ -23,8 +23,11 @@ func runOneLineLiteral(pass *analysis.Pass) (any, error) {
 	for _, file := range pass.Files {
 		ast.Inspect(file, func(n ast.Node) bool {
 			lit, ok := n.(*ast.CompositeLit)
-			if ok && isStruct(pass, lit) && hasTwoFieldsOnOneLine(pass, lit) {
-				pass.Report(diagnostic(lit, codeOneLineLiteral,
+			if !ok || !isStruct(pass, lit) {
+				return true
+			}
+			if shared := fieldSharingALine(pass, lit); shared != nil {
+				pass.Report(diagnostic(shared, codeOneLineLiteral,
 					"literal with several fields on one line; put each field on its own line"))
 			}
 			return true
@@ -45,7 +48,7 @@ func isStruct(pass *analysis.Pass, lit *ast.CompositeLit) bool {
 	return ok
 }
 
-func hasTwoFieldsOnOneLine(pass *analysis.Pass, lit *ast.CompositeLit) bool {
+func fieldSharingALine(pass *analysis.Pass, lit *ast.CompositeLit) ast.Node {
 	seen := map[int]bool{}
 	for _, elt := range lit.Elts {
 		if _, ok := elt.(*ast.KeyValueExpr); !ok {
@@ -53,9 +56,9 @@ func hasTwoFieldsOnOneLine(pass *analysis.Pass, lit *ast.CompositeLit) bool {
 		}
 		line := pass.Fset.Position(elt.Pos()).Line
 		if seen[line] {
-			return true
+			return elt
 		}
 		seen[line] = true
 	}
-	return false
+	return nil
 }

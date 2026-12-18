@@ -69,4 +69,29 @@ func methods(w worker) {
 	go w.bare() // want "goroutine without recover"
 }
 
+func deferredBuiltin(wg *sync.WaitGroup) {
+	wg.Go(func() { // want "goroutine without recover"
+		defer recover()
+		work()
+	})
+}
+
+func undeferred() {
+	go func() { // want "goroutine without recover"
+		_ = recover()
+		work()
+	}()
+}
+
+func handle() {
+	_ = recover()
+}
+
+func deferredHandler() {
+	go func() {
+		defer handle()
+		work()
+	}()
+}
+
 func work() {}

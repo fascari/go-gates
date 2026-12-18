@@ -23,7 +23,6 @@ func NestedAppend() *analysis.Analyzer {
 
 func runNestedAppend(pass *analysis.Pass) (any, error) {
 	for _, file := range pass.Files {
-		// A build constraint can lower a file's version below the one in go.mod.
 		fileVersion := pass.TypesInfo.FileVersions[file]
 		if fileVersion != "" && version.Compare(fileVersion, "go1.22") < 0 {
 			continue

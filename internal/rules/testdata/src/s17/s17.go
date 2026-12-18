@@ -24,6 +24,12 @@ func pointer() *point {
 	return &point{X: 1, Y: 2} // want "several fields on one line"
 }
 
+func wrapped() point {
+	return point{
+		X: 1, Y: 2, // want "several fields on one line"
+	}
+}
+
 func maps() map[string]int {
 	return map[string]int{"a": 1, "b": 2}
 }

@@ -12,8 +12,13 @@ const (
 	codeGoroutineRecover = "S18"
 )
 
-// recover works only in the goroutine that panicked, so a goroutine counts as contained when its
-// function, or a function of the package that it calls, calls recover.
+type (
+	recoverFuncs struct {
+		handlers map[types.Object]bool
+		guarded  map[types.Object]bool
+	}
+)
+
 func GoroutineRecover() *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name: "goroutinerecover",
@@ -26,7 +31,7 @@ func runGoroutineRecover(pass *analysis.Pass) (any, error) {
 	if pass.Pkg.Name() == "main" {
 		return nil, nil
 	}
-	recovering := recoveringFuncs(pass)
+	recovering := findRecoverFuncs(pass)
 	for _, file := range pass.Files {
 		if isTestFile(pass, file) {
 			continue
@@ -67,20 +72,33 @@ func startsGoroutine(fn *types.Func) bool {
 	}
 }
 
-func containsRecover(pass *analysis.Pass, fn ast.Expr, recovering map[types.Object]bool) bool {
+func containsRecover(pass *analysis.Pass, fn ast.Expr, funcs recoverFuncs) bool {
 	if lit, ok := fn.(*ast.FuncLit); ok {
-		return callsRecover(pass, lit.Body, recovering)
+		return defersRecover(pass, lit.Body, funcs.handlers) || callsAny(pass, lit.Body, funcs.guarded)
 	}
 	callee := typeutil.Callee(pass.TypesInfo, &ast.CallExpr{Fun: fn})
-	return callee != nil && recovering[callee]
+	return callee != nil && funcs.guarded[callee]
 }
 
-func recoveringFuncs(pass *analysis.Pass) map[types.Object]bool {
+func findRecoverFuncs(pass *analysis.Pass) recoverFuncs {
+	handlers := funcsWhere(pass, func(body *ast.BlockStmt) bool {
+		return callsRecoverDirectly(pass, body)
+	})
+	guarded := funcsWhere(pass, func(body *ast.BlockStmt) bool {
+		return defersRecover(pass, body, handlers)
+	})
+	return recoverFuncs{
+		handlers: handlers,
+		guarded:  guarded,
+	}
+}
+
+func funcsWhere(pass *analysis.Pass, matches func(*ast.BlockStmt) bool) map[types.Object]bool {
 	found := map[types.Object]bool{}
 	for _, file := range pass.Files {
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
-			if ok && fn.Body != nil && callsRecover(pass, fn.Body, nil) {
+			if ok && fn.Body != nil && matches(fn.Body) {
 				found[pass.TypesInfo.Defs[fn.Name]] = true
 			}
 		}
@@ -88,19 +106,47 @@ func recoveringFuncs(pass *analysis.Pass) map[types.Object]bool {
 	return found
 }
 
-func callsRecover(pass *analysis.Pass, body ast.Node, recovering map[types.Object]bool) bool {
+func defersRecover(pass *analysis.Pass, body ast.Node, handlers map[types.Object]bool) bool {
+	// recover stops a panic only when a deferred function calls it directly, in the panicking goroutine.
 	found := false
 	ast.Inspect(body, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
+		deferred, ok := n.(*ast.DeferStmt)
 		if !ok || found {
 			return !found
 		}
-		callee := typeutil.Callee(pass.TypesInfo, call)
-		if builtin, ok := callee.(*types.Builtin); ok && builtin.Name() == "recover" {
-			found = true
+		if lit, isLit := deferred.Call.Fun.(*ast.FuncLit); isLit {
+			found = callsRecoverDirectly(pass, lit.Body)
+			return !found
 		}
-		if callee != nil && recovering[callee] {
-			found = true
+		found = handlers[typeutil.Callee(pass.TypesInfo, deferred.Call)]
+		return !found
+	})
+	return found
+}
+
+func callsRecoverDirectly(pass *analysis.Pass, body ast.Node) bool {
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		if _, nested := n.(*ast.FuncLit); nested || found {
+			return false
+		}
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		builtin, ok := typeutil.Callee(pass.TypesInfo, call).(*types.Builtin)
+		found = ok && builtin.Name() == "recover"
+		return !found
+	})
+	return found
+}
+
+func callsAny(pass *analysis.Pass, body ast.Node, funcs map[types.Object]bool) bool {
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if ok && !found {
+			found = funcs[typeutil.Callee(pass.TypesInfo, call)]
 		}
 		return !found
 	})
