@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 
+	"github.com/fascari/go-gates/docs"
 	"github.com/fascari/go-gates/internal/arch"
 	"github.com/fascari/go-gates/internal/assets"
 	"github.com/fascari/go-gates/internal/gates"
@@ -39,7 +40,12 @@ func commands() []command {
 		{
 			name:     "golangci-config",
 			ownUsage: golangciConfigUsage,
-			run:      printGolangciConfig,
+			run:      printEmbedded("golangci-config", assets.KitGolangci),
+		},
+		{
+			name:     "rules",
+			ownUsage: rulesUsage,
+			run:      printEmbedded("rules", docs.Rules),
 		},
 		{
 			name:     "version",

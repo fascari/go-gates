@@ -11,7 +11,9 @@ import (
 
 const (
 	commandConfig  = "golangci-config"
+	commandRules   = "rules"
 	commandVersion = "version"
+	extraArgument  = "extra"
 )
 
 type (
@@ -36,12 +38,17 @@ func TestExecute_ShouldExitUsageWhenTheInvocationIsInvalid(t *testing.T) {
 		},
 		{
 			name:       "should reject arguments the config command does not take",
-			args:       []string{commandConfig, "extra"},
+			args:       []string{commandConfig, extraArgument},
 			wantErrOut: "golangci-config takes no arguments",
 		},
 		{
+			name:       "should reject arguments the rules command does not take",
+			args:       []string{commandRules, extraArgument},
+			wantErrOut: "rules takes no arguments",
+		},
+		{
 			name:       "should reject arguments the version command does not take",
-			args:       []string{commandVersion, "extra"},
+			args:       []string{commandVersion, extraArgument},
 			wantErrOut: "version takes no arguments",
 		},
 	}
@@ -93,6 +100,11 @@ func TestExecute_ShouldPrintTheUsageOfACommandThatTakesNoFlagsWhenAskedForHelp(t
 			want: "Usage: go-gates golangci-config\n",
 		},
 		{
+			name: "should print the usage of rules for -h",
+			args: []string{commandRules, "-h"},
+			want: "Usage: go-gates rules\n",
+		},
+		{
 			name: "should print the usage of version for -h",
 			args: []string{commandVersion, "-h"},
 			want: "Usage: go-gates version\n",
@@ -128,7 +140,7 @@ func TestExecute_ShouldExitFailedWhenTheConfigCannotBePrinted(t *testing.T) {
 	})
 
 	require.Equal(t, exitFailed, code)
-	require.Contains(t, errOut.String(), "printing the golangci config")
+	require.Contains(t, errOut.String(), "printing golangci-config")
 }
 
 func TestVersionLine_ShouldNameTheModuleVersionAndTheGoThatBuiltIt(t *testing.T) {

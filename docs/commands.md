@@ -1,6 +1,6 @@
 # arch, ide and the small commands
 
-Run `go-gates <command> -h` for the usage of a command. `check`, `hook`, `arch`, `ide`, `golangci-config` and `version` accept it and exit 0. See [check](check.md) for the main command and [hook](hook.md) for the one an agent harness runs.
+Run `go-gates <command> -h` for the usage of a command. `check`, `hook`, `arch`, `ide`, `golangci-config`, `rules` and `version` accept it and exit 0. See [check](check.md) for the main command and [hook](hook.md) for the one an agent harness runs.
 
 ## arch
 
@@ -46,6 +46,16 @@ go-gates golangci-config > .golangci.yml
 
 It exits 0, 1 if it cannot write its output, or 2 when given any argument other than `-h`.
 
+## rules
+
+Prints the [style rules](rules.md) of the version you run, with the level of each one, so an agent or a script never needs a copy of the list.
+
+```bash
+go-gates rules
+```
+
+It exits 0, 1 if it cannot write its output, or 2 when given any argument other than `-h`.
+
 ## version
 
 Prints the go-gates version and the Go it was built with.
@@ -55,7 +65,7 @@ go-gates version
 ```
 
 ```text
-go-gates v0.1.1 built with go1.27.5
+go-gates vX.Y.Z built with goX.Y.Z
 ```
 
 ## help

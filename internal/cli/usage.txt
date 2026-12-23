@@ -9,6 +9,7 @@ Commands:
   arch              check a Go service against the domain layout
   ide               run the IDE's file inspection through its MCP server
   golangci-config   print the golangci-lint config used when a project has none
+  rules             print the style rules, with the level of each one
   version           print the go-gates version and the Go it was built with
   help              print this text, also available as -h and --help
 

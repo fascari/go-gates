@@ -20,6 +20,6 @@ When you gate this repository with itself, pass `--root "$PWD"`: the default `.`
 go run ./cmd/go-gates check --root "$PWD" --all --integration
 ```
 
-A new style rule is added to `sourceRules()`, `designRules()`, `behaviorRules()` or `testRules()` in `internal/rules/rules.go` only, its code goes in the table of [rules.md](rules.md), and the Go files it is tested on go in `internal/rules/testdata/src/<rule>/`.
+A new style rule is added to `sourceRules()`, `designRules()`, `behaviorRules()` or `testRules()` in `internal/rules/rules.go` only, its code goes in the table of [rules.md](rules.md), which `go-gates rules` prints, and the Go files it is tested on go in `internal/rules/testdata/src/<rule>/`.
 
 The CI installs `golangci-lint` with `go install`, which can report findings that a prebuilt binary of the same version does not. When the CI lint disagrees with yours, install it the same way or run it in a Linux container.

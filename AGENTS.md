@@ -27,7 +27,8 @@ Before writing Go, read the `## Go` section of `~/.config/agent-skills/repos/<ow
 | Path | Role |
 |---|---|
 | `cmd/go-gates` | entry point, also the vet tool that `go vet` calls to run the analyzers |
-| `internal/cli` | command dispatch, `help`, `version` and `golangci-config` |
+| `internal/cli` | command dispatch, `help`, `version`, `rules` and `golangci-config` |
+| `docs` | the user docs. `docs.go` embeds `rules.md` for the `rules` command |
 | `internal/gates` | the `check` gates and their report |
 | `internal/gitdiff` | changed files, added lines and the tree fingerprint from git |
 | `internal/testloss` | tests a change removes or skips, rule S34 |

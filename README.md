@@ -22,13 +22,13 @@ Use it before you push, in CI, or as the "is it really done?" step for a coding 
 You need Go 1.27.5 or newer (an older Go downloads that version on first use), `git`, and optionally [`golangci-lint`](https://golangci-lint.run), without which the lint check fails unless your project waives it.
 
 ```bash
-go install github.com/fascari/go-gates/cmd/go-gates@v0.1.1
+go install github.com/fascari/go-gates/cmd/go-gates@latest
 ```
 
 Or run it without installing:
 
 ```bash
-go run github.com/fascari/go-gates/cmd/go-gates@v0.1.1 check
+go run github.com/fascari/go-gates/cmd/go-gates@latest check
 ```
 
 ## Use
@@ -65,6 +65,7 @@ In this order:
 | `go-gates arch [ROOT]` | checks that a Go service keeps the layered layout of the [go-service-architecture skill](https://github.com/fascari/skills/tree/main/skills/go/go-service-architecture) |
 | `go-gates ide --url URL --project DIR FILE...` | runs the inspections of a JetBrains IDE on each file |
 | `go-gates golangci-config` | prints the default golangci-lint config |
+| `go-gates rules` | prints [the style rules](docs/rules.md) of the version you run |
 | `go-gates version` | prints the version |
 
 Run `go-gates <command> -h` for the options of `check`, `arch` and `ide`. Everything else is in [docs/](docs).

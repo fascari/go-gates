@@ -19,7 +19,7 @@ The style check reads the changed Go files with analyzers. A `HARD` finding fail
 | S17 | HARD | a struct literal with several named fields on one line |
 | S18 | WARN | a goroutine that does not recover from a panic |
 | S19 | HARD | a function with more than 3 parameters, not counting `context.Context`. A method an imported interface requires is accepted |
-| S20 | HARD | a domain package that imports another domain. See [domains](check.md#domains) |
+| S20 | HARD | a domain package that imports another domain. See [domains](https://github.com/fascari/go-gates/blob/main/docs/check.md#domains) |
 | S21 | HARD | an `else` branch |
 | S22 | HARD | a function or method with a `Get` or `Set` prefix. A method an imported interface requires is accepted |
 | S23 | HARD | an error logged and then returned by the same block, wrapped or not. Returning another error is accepted |
@@ -30,7 +30,7 @@ The style check reads the changed Go files with analyzers. A `HARD` finding fail
 | S28 | HARD | a test with no build constraint that opens a database or calls a remote address. A local `httptest` server is accepted |
 | S29 | WARN | a constructor or method in another file than its type, once per type and file. A file for one platform or with a build constraint is accepted |
 | S30 | HARD | an unexported function with one caller that only passes its parameters to another function. One that adds an argument, such as a query, and a file for one platform or with a build constraint are accepted |
-| S31 | HARD | an exported function of a domain that takes a context and returns a sentinel error unwrapped. See [domains](check.md#domains) |
+| S31 | HARD | an exported function of a domain that takes a context and returns a sentinel error unwrapped. See [domains](https://github.com/fascari/go-gates/blob/main/docs/check.md#domains) |
 | S32 | HARD | a test that reduces a list of structs to some of their fields and compares only those |
 | S33 | HARD | a warning or error log inside `err != nil` when nothing in that branch reads the error. Calls to the `log` package are not covered |
 | S34 | WARN | a test or a test file the change removes, or a `t.Skip` it adds, compared with `HEAD` or with the merge base of `--base` |

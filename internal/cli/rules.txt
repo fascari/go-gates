@@ -1,0 +1,6 @@
+Usage: go-gates rules
+
+Prints the style rules this version of go-gates checks, as a Markdown table with the code, the
+level and what each one reports. It takes no arguments.
+
+Exit: 0 on success, 1 when the output cannot be written, 2 when given arguments.
