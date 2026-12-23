@@ -15,8 +15,8 @@ the change has none of these, check prints a note and exits 0 without running an
   --base REF         compare against the merge base with REF instead of HEAD
   --all              check every package (./...) instead of the changed ones
   --race             run tests with the race detector
-  --integration      also run tests tagged "integration", and let the style rules read files
-                     with that tag
+  --integration      also run tests tagged "integration". Vet, golangci-lint and the style rules
+                     always read files with that tag
   --no-test          skip the test gate
   --repo-lint CMD    a check the project's CI runs and that can run here, run with bash from
                      --root. It must pass. Repeat it for each such check.

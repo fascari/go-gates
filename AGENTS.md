@@ -14,10 +14,11 @@ Before writing Go, read the `## Go` section of `~/.config/agent-skills/repos/<ow
 ## go-gates project rules
 
 - go-gates only reads the project it analyzes. Never add code that edits, formats or tidies the analyzed files, or that rewrites its `go.mod`, `go.sum` or `go.work`. Child processes run with `-mod=readonly` and golangci-lint with `--fix=false`.
-- The end to end suite is the single file `cmd/go-gates/e2e_test.go`, behind `//go:build integration && unix`. Run it with `go test -race -tags integration ./...`. A second test file would need an underscore in its name, which the filename rule forbids.
-- `GO_GATES_OLDER_GO` is the `bin` directory of an older Go. Two e2e tests run only when it is set.
-- Gating this repository needs `--root "$PWD"`, because the default `.` is refused as the module of go-gates itself. Pass `--integration` so the analyzers read `e2e_test.go`.
-- Tasks, with mise: `mise run test`, `lint`, `gates`, `build`, `fmt`, `tidy`. The CI in `.github/workflows/ci.yml` is the source of truth for what must pass.
+- The end to end tests run the built binary. They live in `test/<command>`, one file per command, behind `//go:build integration && unix`, and share the harness in `test/clitest`. Run them with `mise run test-integration`. Keep `-count=1`: Go caches a result by the test binary, so a change in `internal/` alone would show an old pass.
+- An end to end test covers only the happy path and what is critical: a broken change that passes, a write to the analyzed project, a process left running, or a wrong answer of the hook. Anything else is a unit test, or no test.
+- The projects, changes and repo configs of those tests are real files under their `testdata/`, never strings in the test. A change is a `before/` and an `after/` directory.
+- Gating this repository needs `--root "$PWD"`, because the default `.` is refused as the module of go-gates itself. Pass `--integration` to run the end to end tests too.
+- Tasks, with mise: `mise run test`, `test-integration`, `lint`, `gates`, `build`, `fmt`, `tidy`. The CI in `.github/workflows/ci.yml` is the source of truth for what must pass.
 - A new style rule is added to `sourceRules()`, `designRules()`, `behaviorRules()` or `testRules()` in `internal/rules/rules.go` only, so the vet tool and the gate always agree. S34 and S42 are the exceptions and not analyzers: S34 compares two versions of a file and lives in `internal/testloss`, and S42 needs positions that a `//line` directive cannot move and lives in `internal/gates`. Document its code in the table of `docs/rules.md`.
 - The code a rule is tested on is a real Go file under `internal/rules/testdata/src/<rule>/`, with a `// want` comment on each line that must be reported. Never write it as a string in the test.
 - Help text lives in `usage.txt` files embedded with `go:embed`, never in a Go constant.
@@ -37,4 +38,5 @@ Before writing Go, read the `## Go` section of `~/.config/agent-skills/repos/<ow
 | `internal/ide` | the `ide` command, a JSON-RPC client for the IDE's MCP server |
 | `internal/arch` | the `arch` command, the service layout checks |
 | `internal/assets` | files embedded in the binary, such as the kit golangci config |
-| `testdata/fixtures` | projects the end to end tests run on |
+| `test/clitest` | harness of the end to end tests: builds and runs the binary, prepares projects |
+| `test/check`, `test/hook` | end to end tests of each command, with their projects in `testdata` |

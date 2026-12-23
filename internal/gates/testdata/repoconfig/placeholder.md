@@ -1,0 +1,3 @@
+## Go
+CI checks:
+- tools/check.sh ./<service>/...

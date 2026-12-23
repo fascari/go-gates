@@ -27,7 +27,7 @@ func (c *checker) testPackages(ctx context.Context) ([]string, error) {
 		return []string{wholeModule}, nil
 	}
 	list := []string{"list", "-e", "-json=ImportPath,Dir,Imports,TestImports,XTestImports"}
-	args := slices.Concat(list, c.buildFlags(), []string{wholeModule})
+	args := slices.Concat(list, c.testTagFlags(), []string{wholeModule})
 	cmd := c.command(ctx, "go", args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr

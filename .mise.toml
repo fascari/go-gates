@@ -9,6 +9,10 @@ GOWORK = "off"
 description = "Run unit tests"
 run = "go test -race ./..."
 
+[tasks.test-integration]
+description = "Run every test, the end to end ones included"
+run = "go test -count=1 -race -tags integration ./..."
+
 [tasks.lint]
 description = "Run linter"
 run = "golangci-lint run"

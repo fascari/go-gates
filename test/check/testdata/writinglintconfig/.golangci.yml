@@ -1,0 +1,20 @@
+version: "2"
+linters:
+  default: none
+  enable:
+    - gochecknoglobals
+formatters:
+  enable:
+    - gofmt
+issues:
+  fix: true
+output:
+  formats:
+    text:
+      path: stdout
+    json:
+      path: report.json
+    checkstyle:
+      path: report.xml
+    sarif:
+      path: report.sarif

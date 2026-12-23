@@ -298,8 +298,12 @@ func gatedLines(output string, files []string) []string {
 }
 
 // A change can break a package it does not touch, so vet compiles the whole module.
+// The tag also hides the files marked !integration, so vet runs without it and then with it.
 func (c *checker) vetGate(ctx context.Context) {
 	out, err := c.capture(ctx, "go", "vet", wholeModule)
+	if err == nil {
+		out, err = c.capture(ctx, "go", slices.Concat([]string{"vet"}, c.tagFlags(), []string{wholeModule})...)
+	}
 	c.rep.conclude("vet", out, err)
 }
 
@@ -353,9 +357,7 @@ func (c *checker) testGate(ctx context.Context) {
 	if c.opts.race {
 		args = append(args, "-race")
 	}
-	if c.opts.integration {
-		args = append(args, "-tags", "integration")
-	}
+	args = append(args, c.testTagFlags()...)
 	pkgs, err := c.testPackages(ctx)
 	if err != nil {
 		c.rep.cannotCheck("tests", err.Error())

@@ -1,18 +1,21 @@
 # Development
 
 ```bash
-mise run test    # go test -race ./...
-mise run lint    # golangci-lint run
-mise run gates   # go-gates on this repository
+mise run test               # go test -race ./...
+mise run test-integration   # every test, the end to end ones included
+mise run lint               # golangci-lint run
+mise run gates              # go-gates on this repository
 ```
 
-The end to end tests build the binary and run it on `testdata/fixtures`. They sit behind the `integration` build tag, and they run on Unix only. Run them as the CI does:
+The end to end tests, in `test/check` and `test/hook`, build the binary and run it on the projects in their `testdata`. They sit behind the `integration` build tag, and they run on Unix only. Run them as the CI does:
 
 ```bash
-go test -race -tags integration ./...
+go test -count=1 -race -tags integration ./...
 ```
 
-Tests that need `golangci-lint` skip when it is not installed. Two tests need an older Go: set `GO_GATES_OLDER_GO` to the `bin` directory of one to run them.
+Keep `-count=1`. Go caches a result by the test binary, and these tests run a go-gates built apart from it, so without the flag a change in `internal/` alone can show an old pass.
+
+Tests that need `golangci-lint` fail when it is not installed. `mise install` installs it.
 
 When you gate this repository with itself, pass `--root "$PWD"`: the default `.` is refused because it is the module of go-gates.
 

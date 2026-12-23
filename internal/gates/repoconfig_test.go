@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -132,6 +133,47 @@ func TestChecker_UnreadConfigNote_ShouldLeaveTheConfigToBeRead(t *testing.T) {
 
 			require.False(t, skipped)
 			require.Empty(t, note)
+		})
+	}
+}
+
+func TestChecker_LoadRepoConfig_ShouldRefuseAFileItCannotUse(t *testing.T) {
+	tests := []struct {
+		name    string
+		file    string
+		wantErr string
+	}{
+		{
+			name:    "should refuse a check with a placeholder",
+			file:    "placeholder.md",
+			wantErr: "records a check with a placeholder, which cannot run as written: tools/check.sh ./<service>/...",
+		},
+		{
+			name:    "should refuse an unknown label",
+			file:    "unknownlabel.md",
+			wantErr: `unknown label "Domain:"`,
+		},
+		{
+			name:    "should refuse a domain that is not a directory",
+			file:    "unknowndomain.md",
+			wantErr: "domain lone is not a directory of ",
+		},
+		{
+			name:    "should refuse a waiver that names no rule",
+			file:    "unknownwaiver.md",
+			wantErr: `waiver "S99" names no style rule`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := &checker{
+				root: t.TempDir(),
+				opts: options{
+					config: filepath.Join("testdata", "repoconfig", tt.file),
+				},
+			}
+
+			require.ErrorContains(t, c.loadRepoConfig(t.Context()), tt.wantErr)
 		})
 	}
 }

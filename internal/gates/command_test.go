@@ -66,3 +66,11 @@ func TestChildEnv_ShouldKeepProjectFilesReadOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestChecker_BuildTags_ShouldKeepTheTagsOfGOFLAGS(t *testing.T) {
+	c := &checker{
+		env: []string{"GOFLAGS=-v -tags=e2e,docker"},
+	}
+
+	require.Equal(t, "integration,e2e,docker", c.buildTags())
+}

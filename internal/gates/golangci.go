@@ -92,7 +92,7 @@ func runFlags() []string {
 }
 
 func (c *checker) golangciArgs(cfg golangciConfig) []string {
-	args := []string{"run", "--fix=false", "--modules-download-mode=" + c.modulesMode()}
+	args := []string{"run", "--fix=false", "--modules-download-mode=" + c.modulesMode(), "--build-tags=" + c.buildTags()}
 	if cfg.lists(flagPathMode) {
 		args = append(args, flagPathMode, "abs")
 	}

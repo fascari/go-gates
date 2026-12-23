@@ -1,6 +1,6 @@
 # Reading the output
 
-This is real output, with lines left out, of `go-gates check --all --no-test` on the sample project in `testdata/fixtures/violations`:
+This is real output, with lines left out, of `go-gates check --all --no-test` on the sample project in `test/check/testdata/violations`:
 
 ```text
 == go-gates :: violations :: 1 package scope(s) ==

@@ -25,7 +25,7 @@ When the change has none of these, `check` says so and exits 0 without running a
 | `--all` | check every package instead of the changed ones |
 | `--no-test` | skip the tests |
 | `--race` | run the tests with the race detector |
-| `--integration` | also run tests tagged `integration`, and read files with that tag in the style rules |
+| `--integration` | also run tests tagged `integration`. The other checks always read files with that tag |
 | `--added-only` | with `--base`, report style findings only on added lines, for reviewing a pull request |
 | `--repo-lint CMD` | run a check your CI runs, with `bash`, from `--root`. It must pass |
 | `--ci-only NAME` | name a CI check that cannot run here. It is printed as `NOT RUN`, never as a pass |
@@ -43,9 +43,11 @@ When the change has none of these, `check` says so and exits 0 without running a
 
 The lint check uses your project's golangci-lint config, else `~/.config/agent-skills/golangci.yml` (or `$AGENT_SKILLS_CONFIG_DIR/golangci.yml`), else the config bundled in go-gates, which `go-gates golangci-config` prints. The output names which one ran. Without `--all`, lint reports only findings on lines the change adds or edits.
 
-## Files the style rules cannot read
+## Files with a build tag
 
-A file that a build constraint excludes, such as one tagged `integration`, is not read by the style rules. It is reported as `WARN SKIP`, so you know it was not checked. `--integration` includes those files.
+`go vet`, `golangci-lint` and the style rules always read files tagged `integration`, even without `--integration`. That flag only decides whether the integration tests run, since they may need a database or a container. `go vet` runs without the tag and then with it, so files marked `!integration` are read too.
+
+Tags in `GOFLAGS`, and for lint the ones in the golangci-lint config, are kept. A file that needs another tag or another system is not read. The style rules report it as `WARN SKIP`, so you know it was not checked.
 
 ## The repo config
 

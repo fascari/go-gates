@@ -15,6 +15,7 @@ import (
 const (
 	modModValue     = "mod=mod"
 	flagModReadonly = "-mod=readonly"
+	integrationTag  = "integration"
 	waitDelay       = 5 * time.Second
 )
 
@@ -65,6 +66,30 @@ func (c *checker) effectiveGoFlags(ctx context.Context) string {
 		return envValue(c.env, "GOFLAGS")
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// buildTags makes every gate that only reads the code read the integration files too, whatever the tests run.
+// A -tags flag replaces the tags of GOFLAGS, so those are repeated.
+func (c *checker) buildTags() string {
+	tags := []string{integrationTag}
+	fields := strings.FieldsSeq(envValue(c.env, "GOFLAGS"))
+	for field := range fields {
+		if own, found := strings.CutPrefix(strings.TrimLeft(field, "-"), "tags="); found {
+			tags = append(tags, own)
+		}
+	}
+	return strings.Join(tags, ",")
+}
+
+func (c *checker) tagFlags() []string {
+	return []string{"-tags", c.buildTags()}
+}
+
+func (c *checker) testTagFlags() []string {
+	if !c.opts.integration {
+		return nil
+	}
+	return c.tagFlags()
 }
 
 func isModMod(flag string) bool {

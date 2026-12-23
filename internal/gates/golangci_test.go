@@ -11,6 +11,7 @@ import (
 
 const (
 	modulesReadonly = "--modules-download-mode=readonly"
+	withIntegration = "--build-tags=integration"
 )
 
 func TestChecker_GolangciArgs_ShouldScopeTheRun(t *testing.T) {
@@ -66,7 +67,7 @@ func TestChecker_GolangciArgs_ShouldScopeTheRun(t *testing.T) {
 
 			got := c.golangciArgs(tt.cfg)
 
-			want := slices.Concat([]string{"run", "--fix=false", modulesReadonly}, tt.wantFlags, c.pkgs)
+			want := slices.Concat([]string{"run", "--fix=false", modulesReadonly, withIntegration}, tt.wantFlags, c.pkgs)
 			require.Equal(t, want, got)
 		})
 	}
@@ -116,22 +117,25 @@ func TestChecker_GolangciArgs_ShouldNotLetTheProjectConfigWriteToTheProject(t *t
 		wantFlags []string
 	}{
 		{
-			name:      "should silence each report format the release lists and leave text alone",
-			root:      t.TempDir(),
-			cfg:       golangciConfig{help: help},
-			wantFlags: []string{modulesReadonly, "--output.checkstyle.path=" + os.DevNull, "--output.json.path=" + os.DevNull},
+			name: "should silence each report format the release lists and leave text alone",
+			root: t.TempDir(),
+			cfg:  golangciConfig{help: help},
+			wantFlags: []string{
+				modulesReadonly, withIntegration,
+				"--output.checkstyle.path=" + os.DevNull, "--output.json.path=" + os.DevNull,
+			},
 		},
 		{
 			name:      "should pass no report flag a release does not list",
 			root:      t.TempDir(),
 			cfg:       golangciConfig{help: "--output.text.path stdout\n"},
-			wantFlags: []string{modulesReadonly},
+			wantFlags: []string{modulesReadonly, withIntegration},
 		},
 		{
 			name:      "should read the vendor directory when the project has one",
 			root:      vendored,
 			cfg:       golangciConfig{},
-			wantFlags: []string{"--modules-download-mode=vendor"},
+			wantFlags: []string{"--modules-download-mode=vendor", withIntegration},
 		},
 	}
 	for _, tt := range tests {

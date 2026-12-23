@@ -57,7 +57,7 @@ func (c *checker) analyzerFindings(ctx context.Context, scope map[string]bool) (
 		return nil, fmt.Errorf("finding the go-gates executable: %w", err)
 	}
 	vet := []string{"vet", "-vettool=" + exe, "-json"}
-	args := slices.Concat(vet, rules.DomainsArguments(c.opts.domains), c.buildFlags(), c.pkgs)
+	args := slices.Concat(vet, rules.DomainsArguments(c.opts.domains), c.tagFlags(), c.pkgs)
 	cmd := c.command(ctx, "go", args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -204,16 +204,9 @@ func (f finding) position() string {
 	return fmt.Sprintf("%s  %-4s %s:%d", level, f.category, f.file, f.line)
 }
 
-func (c *checker) buildFlags() []string {
-	if c.opts.integration {
-		return []string{"-tags", "integration"}
-	}
-	return nil
-}
-
 func (c *checker) unreadFindings(ctx context.Context, scope map[string]bool) ([]finding, error) {
 	args := []string{"list", "-f", `{{range .IgnoredGoFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}`}
-	args = slices.Concat(args, c.buildFlags(), c.pkgs)
+	args = slices.Concat(args, c.tagFlags(), c.pkgs)
 	out, err := c.capture(ctx, "go", args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing the files a build constraint excludes: %w\n%s", err, out)
