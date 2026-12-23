@@ -12,6 +12,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/fascari/go-gates/internal/gitdiff"
 	"github.com/fascari/go-gates/internal/rules"
@@ -54,6 +55,7 @@ type (
 		configNote string
 		configText string
 		adopted    bool
+		began      time.Time
 	}
 )
 
@@ -68,6 +70,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return exitUsage
 	}
 	c := &checker{
+		began:  time.Now(),
 		opts:   opts,
 		assets: env.Assets,
 	}
@@ -95,6 +98,7 @@ func (c *checker) check(ctx context.Context, out io.Writer) error {
 	defer func() {
 		_ = rep.close()
 	}()
+	rep.began = c.began
 	c.rep = rep
 	c.runGates(ctx)
 	return nil
@@ -232,8 +236,8 @@ func (c *checker) hasWork() bool {
 }
 
 func (c *checker) runGates(ctx context.Context) {
-	c.rep.printf("== go-gates :: %s :: %d package scope(s) ==\n", filepath.Base(c.root), len(c.pkgs))
-	c.rep.printf("%s\n", c.configNote)
+	title := fmt.Sprintf("== go-gates :: %s :: %d package scope(s) ==", filepath.Base(c.root), len(c.pkgs))
+	c.rep.header(title, c.configNote)
 	if len(c.change.nested) > 0 {
 		c.rep.warn(nestedNote(c.change.nested))
 	}
@@ -246,6 +250,7 @@ func (c *checker) runGates(ctx context.Context) {
 		c.testGate,
 	}
 	for _, gate := range gates {
+		c.rep.start()
 		gate(ctx)
 		if ctx.Err() != nil {
 			c.rep.interrupted()

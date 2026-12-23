@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"time"
 )
 
 type (
@@ -18,17 +19,19 @@ type (
 		checker *checker
 	}
 
-	// Verdict passes when it holds no failure and nothing unchecked.
+	// Verdict passes when it holds no failure and nothing unchecked. Unenforced findings are for the user to judge.
 	Verdict struct {
-		Failures  []Failure
-		Unchecked []string
-		Log       string
+		Failures   []Failure
+		Unchecked  []string
+		Unenforced []Failure
+		Log        string
 	}
 )
 
 // Open returns false when there is nothing to do: no recorded "## Go" section, or no Go change since the default branch.
 func Open(ctx context.Context, root string, assets Assets) (Project, bool, error) {
 	c := &checker{
+		began: time.Now(),
 		opts: options{
 			root:      root,
 			rootGiven: true,
@@ -79,9 +82,10 @@ func (p Project) Check(ctx context.Context) (Verdict, error) {
 	}
 	rep := p.checker.rep
 	return Verdict{
-		Failures:  rep.failures,
-		Unchecked: rep.unchecked,
-		Log:       rep.log.Name(),
+		Failures:   rep.failures,
+		Unchecked:  rep.unchecked,
+		Unenforced: rep.unenforced,
+		Log:        rep.log.Name(),
 	}, nil
 }
 

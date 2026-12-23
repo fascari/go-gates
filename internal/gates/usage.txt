@@ -28,7 +28,7 @@ the change has none of these, check prints a note and exits 0 without running an
   --waive LIST       comma-separated style codes (S7), golangci linters (gochecknoglobals), or
                      golangci-lint for the whole gate, that the project recorded as its
                      convention. A waived gate warns.
-  --added-only       with --base, report style findings only on added lines
+  --added-only       with --base, leave out the style findings the change did not make
   --config FILE      read the project's checks from FILE instead of the default path, also inside a
                      go-gates run. A relative FILE is resolved against the current directory. It
                      cannot be combined with --no-config or a check flag below: exit 2.
@@ -55,8 +55,8 @@ exits 2 before any gate. Rerun the setup-go-skills skill or pass --repo-lint.
 
 Gates, in order: format (gofmt), vet, project checks, golangci-lint, style rules, tests. Vet reads
 the whole module, and the tests include the packages that import a changed one. Each
-gate prints its first 40 lines and counts the rest. The full output of every gate is kept in the log file named in
-the summary.
+gate prints how long it took and its first 40 lines, and counts the rest. The log file named in the
+summary keeps every gate with its time and its full output.
 
 golangci-lint must be installed: the gate fails without it, unless it is waived. It uses the project's
 config, else the user's ~/.config/agent-skills/golangci.yml (or $AGENT_SKILLS_CONFIG_DIR/
@@ -68,7 +68,8 @@ has vendor/modules.txt), and every report format but text goes to the null devic
 config asks for.
 
 The style rules have codes such as S1 and S15. A HARD finding fails the gate and a WARN finding
-does not. Every code is listed in https://github.com/fascari/go-gates/blob/main/docs/rules.md
+does not. Without --all, a HARD finding that was there before the change is a warning marked as
+existing code. Every code is listed in https://github.com/fascari/go-gates/blob/main/docs/rules.md
 
 Exit: 0 when no gate failed, 1 when one did or the run was interrupted (SIGINT or SIGTERM stops
 the running gate and its processes, and a second one ends go-gates at once), 2 on a usage error

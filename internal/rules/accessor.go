@@ -24,8 +24,9 @@ func accessorPrefix() *analysis.Analyzer {
 			inspectSource(pass, func(n ast.Node) {
 				fn, ok := n.(*ast.FuncDecl)
 				if ok && isAccessor(fn.Name.Name) && !isRequiredMethod(pass, fn) {
-					pass.Report(diagnostic(fn, codeAccessorPrefix,
-						"Get or Set prefix; name the value, or say what the call does, such as Fetch, Compute or Rename"))
+					found := diagnostic(fn, codeAccessorPrefix,
+						"Get or Set prefix; name the value, or say what the call does, such as Fetch, Compute or Rename")
+					pass.Report(causedBy(found, fn.Name))
 				}
 			})
 			return nil, nil

@@ -59,6 +59,9 @@ func TestDecodeVet_ShouldFailWhenTheStreamIsNotAnalyzerOutput(t *testing.T) {
 func TestChecker_Render_ShouldListEachFindingInScopeOnceInFileOrder(t *testing.T) {
 	c := &checker{
 		root: "/r",
+		opts: options{
+			all: true,
+		},
 		hardCodes: map[string]bool{
 			nestedAppend().category: true,
 		},
@@ -80,6 +83,7 @@ func TestChecker_Render_ShouldDemoteAHardRuleTheProjectWaived(t *testing.T) {
 	c := &checker{
 		root: "/r",
 		opts: options{
+			all:   true,
 			waive: waivers{nestedAppend().category},
 		},
 		hardCodes: map[string]bool{

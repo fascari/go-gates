@@ -1,6 +1,6 @@
 # Style rules
 
-The style check reads the changed Go files with analyzers. A `HARD` finding fails the run and a `WARN` finding does not. A rule your project does not follow can be waived with `--waive`, which turns its `HARD` findings into warnings.
+The style check reads the changed Go files with analyzers. A `HARD` finding fails the run and a `WARN` finding does not. Without `--all`, a `HARD` finding that was there before the change only warns (see [old code](https://github.com/fascari/go-gates/blob/main/docs/check.md#old-code)). A rule your project does not follow can be waived with `--waive`, which turns its `HARD` findings into warnings.
 
 | Code | Level | What it reports |
 |---|---|---|

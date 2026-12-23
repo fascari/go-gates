@@ -53,13 +53,26 @@ func reportBareSentinels(pass *analysis.Pass, body *ast.BlockStmt) {
 			return false
 		case *ast.ReturnStmt:
 			if len(stmt.Results) > 0 && returnsSentinel(pass, body, stmt.Results[len(stmt.Results)-1]) {
-				pass.Report(diagnostic(stmt, codeBareSentinel,
-					"sentinel error with no context; wrap it with the operation and its input, using %w"))
+				pass.Report(bareReturn(pass, body, stmt))
 			}
 		default:
 		}
 		return true
 	})
+}
+
+func bareReturn(pass *analysis.Pass, body *ast.BlockStmt, stmt *ast.ReturnStmt) analysis.Diagnostic {
+	found := causedBy(diagnostic(stmt, codeBareSentinel,
+		"sentinel error with no context; wrap it with the operation and its input, using %w"), stmt)
+	variable := localVariable(pass, body, stmt.Results[len(stmt.Results)-1])
+	if variable == nil {
+		return found
+	}
+	for _, value := range assignedValues(pass, body, variable) {
+		found = causedBy(found, value)
+	}
+	// An assignment with context may have gone.
+	return causedByRemovalIn(found, span(variable.Pos(), stmt.End()))
 }
 
 func returnsSentinel(pass *analysis.Pass, body *ast.BlockStmt, expr ast.Expr) bool {

@@ -29,6 +29,17 @@ type (
 		Tree      string `json:"tree"`
 		Remaining string `json:"remaining"`
 	}
+
+	pass struct {
+		Tree   string
+		Advice advice
+	}
+
+	// entry is a line of the journal: a block, or the set of findings the user was last told about.
+	entry struct {
+		block
+		Advised *string `json:"advised,omitempty"`
+	}
 )
 
 func openStore(session, root string) (store, error) {
@@ -50,8 +61,8 @@ func openStore(session, root string) (store, error) {
 	return opened, nil
 }
 
-func nameOf(session, root string) string {
-	sum := sha256.Sum256(fmt.Appendf(nil, "%q %q", session, root))
+func nameOf(parts ...string) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q", parts))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -68,13 +79,22 @@ func dropOld(dir string) {
 	}
 }
 
-func (s store) hasPassed(tree string) bool {
-	_, err := os.Stat(filepath.Join(s.passes, tree))
-	return err == nil
+// passOf returns what every session should tell its user about a tree that passed.
+func (s store) passOf(tree string) (advice, bool) {
+	text, err := os.ReadFile(filepath.Join(s.passes, tree))
+	var given advice
+	if err != nil || json.Unmarshal(text, &given) != nil {
+		return advice{}, false
+	}
+	return given, true
 }
 
-func (s store) recordPass(tree string) error {
-	if err := os.WriteFile(filepath.Join(s.passes, tree), nil, 0o600); err != nil {
+func (s store) recordPass(passed pass) error {
+	text, err := json.Marshal(passed.Advice)
+	if err != nil {
+		return fmt.Errorf("encoding the pass: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(s.passes, passed.Tree), text, 0o600); err != nil {
 		return fmt.Errorf("remembering the pass: %w", err)
 	}
 	return s.endRow()
@@ -88,11 +108,33 @@ func (s store) endRow() error {
 	return s.record(block{})
 }
 
-// record appends one line in one write, so two hooks at once never lose each other's.
+// startOver forgets the blocks and the advice of a session with no id that ended.
+func (s store) startOver() error {
+	if s.lastAdvice() != "" {
+		if err := s.recordAdvice(""); err != nil {
+			return err
+		}
+	}
+	return s.endRow()
+}
+
 func (s store) record(latest block) error {
+	return s.add(entry{
+		block: latest,
+	})
+}
+
+func (s store) recordAdvice(set string) error {
+	return s.add(entry{
+		Advised: &set,
+	})
+}
+
+// add appends one line in one write, so two hooks at once never lose each other's.
+func (s store) add(latest entry) error {
 	line, err := json.Marshal(latest)
 	if err != nil {
-		return fmt.Errorf("encoding the block: %w", err)
+		return fmt.Errorf("encoding the journal of the session: %w", err)
 	}
 	file, err := os.OpenFile(s.journal, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -104,25 +146,51 @@ func (s store) record(latest block) error {
 
 // blocks returns the blocks in a row since the last pass, one per tree.
 func (s store) blocks() ([]block, error) {
+	entries, err := s.entries()
+	var row []block
+	for _, e := range entries {
+		switch {
+		case e.Advised != nil:
+		case e.Tree == "":
+			row = nil
+		case len(row) == 0 || row[len(row)-1].Tree != e.Tree:
+			row = append(row, e.block)
+		default:
+		}
+	}
+	return row, err
+}
+
+// lastAdvice returns nothing when the user was told nothing since the last clean pass.
+func (s store) lastAdvice() string {
+	entries, err := s.entries()
+	if err != nil {
+		return ""
+	}
+	last := ""
+	for _, e := range entries {
+		if e.Advised != nil {
+			last = *e.Advised
+		}
+	}
+	return last
+}
+
+func (s store) entries() ([]entry, error) {
 	text, err := os.ReadFile(s.journal)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("reading the blocks of the session: %w", err)
+		return nil, fmt.Errorf("reading the journal of the session: %w", err)
 	}
-	var row []block
+	var found []entry
 	lines := bytes.SplitSeq(bytes.TrimSpace(text), []byte("\n"))
 	for line := range lines {
-		var entry block
-		switch err := json.Unmarshal(line, &entry); {
-		case err != nil:
-		case entry.Tree == "":
-			row = nil
-		case len(row) == 0 || row[len(row)-1].Tree != entry.Tree:
-			row = append(row, entry)
-		default:
+		var e entry
+		if json.Unmarshal(line, &e) == nil {
+			found = append(found, e)
 		}
 	}
-	return row, nil
+	return found, nil
 }

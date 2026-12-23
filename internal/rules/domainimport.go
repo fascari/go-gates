@@ -63,8 +63,9 @@ func reportDomainImports(pass *analysis.Pass, imports []*ast.ImportSpec, isForei
 	for _, spec := range imports {
 		path, err := strconv.Unquote(spec.Path.Value)
 		if err == nil && isForeign(path) {
-			pass.Report(diagnostic(spec, codeDomainImport,
-				"a domain imports another domain; declare an interface here and connect them in the composition root"))
+			found := diagnostic(spec, codeDomainImport,
+				"a domain imports another domain; declare an interface here and connect them in the composition root")
+			pass.Report(related(found, spec, spec.Path.Value))
 		}
 	}
 }

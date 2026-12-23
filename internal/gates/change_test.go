@@ -9,7 +9,7 @@ import (
 
 func TestChangeIn_ShouldTellWhatTheExistingGoFilesDoNotShow(t *testing.T) {
 	root := t.TempDir()
-	writeTree(t, root, "kept.go", "nested/n.go", "pkg/testdata/case/t.go")
+	writeTree(t, root, "kept.go", "pkg/removed_test.go", "nested/n.go", "pkg/testdata/case/t.go")
 	writeFile(t, filepath.Join(root, "nested/go.mod"), "module nested\n")
 	writeFile(t, filepath.Join(root, "pkg/testdata/case/go.mod"), "module fixture\n")
 	names := []string{
@@ -21,6 +21,7 @@ func TestChangeIn_ShouldTellWhatTheExistingGoFilesDoNotShow(t *testing.T) {
 
 	require.Equal(t, change{
 		removed: []string{"pkg/removed.go"},
+		widowed: []string{"pkg/removed_test.go"},
 		module:  true,
 		nested:  []string{"nested"},
 	}, got)

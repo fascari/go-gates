@@ -143,7 +143,7 @@ func decide(ctx context.Context, in event, assets gates.Assets) (answer, error) 
 	}
 	// Sessions with no id share one record, and only this field tells where a new one starts.
 	if in.SessionID == "" && in.StopHookActive != nil && !*in.StopHookActive {
-		if err := store.endRow(); err != nil {
+		if err := store.startOver(); err != nil {
 			return answer{}, err
 		}
 	}
@@ -155,8 +155,8 @@ func judge(ctx context.Context, project gates.Project, store store) (answer, err
 	if err != nil {
 		return answer{}, err
 	}
-	if store.hasPassed(tree) {
-		return answer{}, store.endRow()
+	if given, passed := store.passOf(tree); passed {
+		return advise(store, given), store.endRow()
 	}
 	blocks, err := store.blocks()
 	if err != nil {
@@ -177,8 +177,25 @@ func judge(ctx context.Context, project gates.Project, store store) (answer, err
 	case len(verdict.Unchecked) > 0:
 		return notVerified(uncheckedError(verdict)), nil
 	default:
-		return answer{}, recordUnlessMoved(ctx, project, store, tree)
+		given := adviceOn(verdict)
+		return advise(store, given), recordUnlessMoved(ctx, project, store, pass{
+			Tree:   tree,
+			Advice: given,
+		})
 	}
+}
+
+// advise tells the user about the same findings once in a session.
+func advise(store store, given advice) answer {
+	if store.lastAdvice() == given.Set {
+		return answer{}
+	}
+	// Saying it twice is better than never, so a failure to remember it changes nothing.
+	_ = store.recordAdvice(given.Set)
+	if given.Set == "" {
+		return answer{}
+	}
+	return adviseUser(given)
 }
 
 // A block nobody remembers could repeat forever, so a failure to record it releases the agent too.
@@ -191,12 +208,12 @@ func blockOrRelease(store store, earlier int, latest block) answer {
 }
 
 // An editor may save a file while the gates run, and then the pass belongs to neither tree.
-func recordUnlessMoved(ctx context.Context, project gates.Project, store store, tree string) error {
+func recordUnlessMoved(ctx context.Context, project gates.Project, store store, passed pass) error {
 	now, err := project.Fingerprint(ctx)
-	if err != nil || now != tree {
+	if err != nil || now != passed.Tree {
 		return err
 	}
-	return store.recordPass(tree)
+	return store.recordPass(passed)
 }
 
 func moduleRoot(cwd string) (string, bool, error) {

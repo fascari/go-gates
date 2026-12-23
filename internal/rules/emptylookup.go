@@ -56,14 +56,14 @@ func reportEmptyLookups(pass *analysis.Pass, body *ast.BlockStmt, fn types.Type)
 			return false
 		case *ast.IfStmt:
 			if matchesError(pass, stmt.Cond) {
-				found.reportEmptySuccess(pass, stmt.Body.List)
+				found.reportEmptySuccess(pass, stmt.Cond, stmt.Body.List)
 			}
 		case *ast.CaseClause:
 			matches := func(cond ast.Expr) bool {
 				return matchesError(pass, cond)
 			}
-			if slices.ContainsFunc(stmt.List, matches) {
-				found.reportEmptySuccess(pass, stmt.Body)
+			if matched := slices.IndexFunc(stmt.List, matches); matched >= 0 {
+				found.reportEmptySuccess(pass, stmt.List[matched], stmt.Body)
 			}
 		default:
 		}
@@ -96,7 +96,7 @@ func comparesErrors(pass *analysis.Pass, expr *ast.BinaryExpr) bool {
 	return left != nil && right != nil && isError(left) && isError(right)
 }
 
-func (l lookup) reportEmptySuccess(pass *analysis.Pass, statements []ast.Stmt) {
+func (l lookup) reportEmptySuccess(pass *analysis.Pass, matched ast.Expr, statements []ast.Stmt) {
 	results := l.results
 	for _, stmt := range statements {
 		ret, ok := stmt.(*ast.ReturnStmt)
@@ -105,8 +105,13 @@ func (l lookup) reportEmptySuccess(pass *analysis.Pass, statements []ast.Stmt) {
 		}
 		for i := range results.Len() - 1 {
 			if l.isEmptyEntity(pass, ret.Results[i], results.At(i).Type()) {
-				pass.Report(diagnostic(ret, codeEmptyLookup,
-					"empty value returned as success; return a not-found error the caller can match"))
+				found := causedBy(diagnostic(ret, codeEmptyLookup,
+					"empty value returned as success; return a not-found error the caller can match"), matched, ret)
+				if variable := localVariable(pass, l.body, ret.Results[i]); variable != nil {
+					// What filled the variable may have gone.
+					found = causedByRemovalIn(found, span(variable.Pos(), ret.End()))
+				}
+				pass.Report(found)
 				break
 			}
 		}

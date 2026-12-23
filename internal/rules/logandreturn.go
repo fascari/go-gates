@@ -94,8 +94,10 @@ func reportLoggedReturn(pass *analysis.Pass, statements []ast.Stmt, named []type
 		}
 		for _, err := range returned {
 			if call, wasLogged := trail.logged[trail.originOf(err)]; wasLogged {
-				pass.Report(diagnostic(call, codeLogAndReturn,
-					"error logged and returned; return it with context and let one boundary log it"))
+				found := diagnostic(call, codeLogAndReturn,
+					"error logged and returned; return it with context and let one boundary log it")
+				// Between the two, code that ended the block or replaced the error may have gone.
+				pass.Report(causedByRemovalIn(causedBy(found, call, ret), span(call.Pos(), ret.End())))
 				break
 			}
 		}

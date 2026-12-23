@@ -14,7 +14,7 @@ import (
 
 const (
 	codeNoTest   = "S26"
-	codeUnpaired = "S27"
+	CodeUnpaired = "S27"
 
 	testSuffix = "_test.go"
 )
@@ -48,12 +48,13 @@ func unpairedTestFile() *analysis.Analyzer {
 				if !isTestFile(pass, file) || hasBuildConstraint(file) {
 					continue
 				}
-				unpaired, err := isUnpaired(pass.Fset.File(file.Pos()).Name())
+				path := pass.Fset.File(file.Pos()).Name()
+				siblings, err := namesIn(filepath.Dir(path))
 				if err != nil {
 					return nil, err
 				}
-				if unpaired {
-					pass.Report(diagnostic(file, codeUnpaired,
+				if isUnpaired(path, siblings) {
+					pass.Report(diagnostic(file, CodeUnpaired,
 						"test file with no source file of the same name; name it after the file it tests"))
 				}
 			}
@@ -67,27 +68,31 @@ func isTest(decl ast.Decl) bool {
 	return ok && testFunc.MatchString(fn.Name.Name)
 }
 
-func isUnpaired(path string) (bool, error) {
+func namesIn(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names, err
+}
+
+func isUnpaired(path string, siblings []string) bool {
 	subject := strings.TrimSuffix(filepath.Base(path), testSuffix)
 	if subject == "example" {
-		return false, nil
-	}
-	entries, err := os.ReadDir(filepath.Dir(path))
-	if err != nil {
-		return false, err
+		return false
 	}
 	hasSource := false
-	for _, entry := range entries {
-		name := entry.Name()
+	for _, name := range siblings {
 		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, testSuffix) {
 			continue
 		}
 		hasSource = true
 		if withoutPlatform(strings.TrimSuffix(name, ".go")) == withoutPlatform(subject) {
-			return false, nil
+			return false
 		}
 	}
-	return hasSource, nil
+	return hasSource
 }
 
 // A tagged test file cannot take the name of its source file when the default suite already uses it.

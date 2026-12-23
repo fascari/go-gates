@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/fascari/go-gates/internal/gates"
@@ -13,10 +14,13 @@ const (
 	maxLinesPerGate = 20
 	maxLines        = 60
 	maxLineLength   = 300
+
+	leaveAlone = "Leave these alone and report them to the user, because the CI of the project does not enforce them:\n"
 )
 
 var (
 	passedPackage = regexp.MustCompile(`^(ok|\?)\s+\t?\S+`)
+	position      = regexp.MustCompile(`:\d+(:\d+)?:`)
 )
 
 type (
@@ -25,6 +29,13 @@ type (
 		Decision      string `json:"decision,omitempty"`
 		Reason        string `json:"reason,omitempty"`
 		SystemMessage string `json:"systemMessage,omitempty"`
+	}
+
+	// advice is what the user should know about a change that passed. The zero value is nothing to say.
+	advice struct {
+		Text string `json:"text"`
+		// Set identifies the findings, whatever the log and the lines they are on.
+		Set string `json:"set"`
 	}
 )
 
@@ -50,16 +61,45 @@ func notVerified(err error) answer {
 	}
 }
 
+func adviseUser(given advice) answer {
+	return answer{
+		SystemMessage: "go-gates passed. Its default lint config, not the one of the project, also found this, " +
+			"and the agent was not asked to fix it:\n" + given.Text,
+	}
+}
+
+func adviceOn(verdict gates.Verdict) advice {
+	if len(verdict.Unenforced) == 0 {
+		return advice{}
+	}
+	outputs := outputsOf("", verdict.Unenforced)
+	var found []string
+	for _, output := range outputs {
+		lines := strings.SplitSeq(position.ReplaceAllString(output, ":"), "\n")
+		found = slices.AppendSeq(found, lines)
+	}
+	slices.Sort(found)
+	return advice{
+		Text: bounded(outputs, verdict.Log),
+		Set:  nameOf(found...),
+	}
+}
+
 func uncheckedError(verdict gates.Verdict) error {
-	return errors.New(bounded(verdict.Unchecked, verdict.Log))
+	return errors.New(bounded(slices.Concat(verdict.Unchecked, outputsOf(leaveAlone, verdict.Unenforced)), verdict.Log))
 }
 
 func remaining(verdict gates.Verdict) string {
-	outputs := make([]string, 0, len(verdict.Failures))
-	for _, failure := range verdict.Failures {
-		outputs = append(outputs, "FAIL "+failure.Title+"\n"+failure.Output)
-	}
+	outputs := slices.Concat(outputsOf("FAIL ", verdict.Failures), outputsOf(leaveAlone, verdict.Unenforced))
 	return bounded(outputs, verdict.Log)
+}
+
+func outputsOf(prefix string, failures []gates.Failure) []string {
+	outputs := make([]string, 0, len(failures))
+	for _, failure := range failures {
+		outputs = append(outputs, prefix+failure.Title+"\n"+failure.Output)
+	}
+	return outputs
 }
 
 func bounded(outputs []string, log string) string {

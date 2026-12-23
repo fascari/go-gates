@@ -30,8 +30,9 @@ func passThrough() *analysis.Analyzer {
 				}
 				declared := pass.TypesInfo.Defs[fn.Name]
 				if called[declared] == 1 && used[declared] == 1 {
-					pass.Report(diagnostic(fn, codePassThrough,
-						"function with one caller that only forwards; write its line at the caller"))
+					found := diagnostic(fn, codePassThrough,
+						"function with one caller that only forwards; write its line at the caller")
+					pass.Report(causedBy(found, span(fn.Pos(), fn.End())))
 				}
 			}, isPlain)
 			return nil, nil

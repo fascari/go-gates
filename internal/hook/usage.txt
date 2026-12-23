@@ -18,8 +18,13 @@ It reads a JSON object from stdin. Every field is optional and other fields are 
 Answers:
   nothing                                    the gates passed, or there was nothing to do
   {"decision":"block","reason":"..."}        a gate failed. The reason lists what to fix.
-  {"systemMessage":"..."}                    the gates still fail and the agent is let go, or nothing
-                                             could be verified. The text says which.
+  {"systemMessage":"..."}                    the gates still fail and the agent is let go, nothing could
+                                             be verified, or only lint findings that the project does not
+                                             enforce are left. The text says which.
+
+Lint findings of the user's golangci config or the bundled one never block, since the project's CI does
+not know them. With a block, the reason tells the agent to leave them alone. Alone, they are told to the
+user once in a session. Style findings on code that was there before the change are not sent.
 
 The agent is let go when it stops again with the same files, or after 3 blocks in a row in the
 session. A pass ends the row.

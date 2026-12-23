@@ -10,7 +10,7 @@ go-gates check --base origin/main --race
 
 By default, the Go files that differ from `HEAD`, uncommitted and untracked ones included. A removed Go file and a change to `go.mod`, `go.sum`, `go.work` or `go.work.sum` count too. With `--base REF`, every Go file that differs from the merge base of `REF` and `HEAD`. With `--all`, the whole module.
 
-A change can break a package it does not touch. So `go vet` always reads the whole module, and the tests also run for every package that imports a changed one, directly or not. Format, lint and the style rules read only the changed files.
+A change can break a package it does not touch. So `go vet` always reads the whole module, and the tests also run for every package that imports a changed one, directly or not. Format, lint and the style rules read only the changed files. Lint and the style rules fail only on what the change adds or edits (see [old code](#old-code)).
 
 A changed file that belongs to a nested module is not checked. `check` names that module in a `WARN` line, and `--root` checks it.
 
@@ -26,7 +26,7 @@ When the change has none of these, `check` says so and exits 0 without running a
 | `--no-test` | skip the tests |
 | `--race` | run the tests with the race detector |
 | `--integration` | also run tests tagged `integration`. The other checks always read files with that tag |
-| `--added-only` | with `--base`, report style findings only on added lines, for reviewing a pull request |
+| `--added-only` | with `--base`, leave out the style findings the change did not make, for reviewing a pull request |
 | `--repo-lint CMD` | run a check your CI runs, with `bash`, from `--root`. It must pass |
 | `--ci-only NAME` | name a CI check that cannot run here. It is printed as `NOT RUN`, never as a pass |
 | `--ci-source FILE` | a CI file the recorded checks came from. If it changed after `--config-date`, `check` warns |
@@ -42,6 +42,22 @@ When the change has none of these, `check` says so and exits 0 without running a
 `golangci-lint` must be installed. Without it the check fails, unless the project waived `golangci-lint`.
 
 The lint check uses your project's golangci-lint config, else `~/.config/agent-skills/golangci.yml` (or `$AGENT_SKILLS_CONFIG_DIR/golangci.yml`), else the config bundled in go-gates, which `go-gates golangci-config` prints. The output names which one ran. Without `--all`, lint reports only findings on lines the change adds or edits.
+
+## Old code
+
+Without `--all`, a `HARD` style finding fails the run only when the change makes it. One that was there before becomes a `WARN` that ends in `(existing code)`. What decides depends on the rule:
+
+| Rules | The change makes the finding when |
+|---|---|
+| most rules | it adds or edits the reported line |
+| S15, S19, S22, S23, S24, S30, S31, S32, S33, S36 | it touches any line that causes the finding, such as the log and the return of S23, or the signature of S19. Removing the line that prevented it counts too |
+| S1, S2, S25, S26, S27 | it adds or renames the file, or creates the violation, for example by removing the last test or the source file of a test |
+| S20 | the file did not import that domain before |
+| S28 | it adds or edits the call, or removes the build constraint |
+
+An untracked file is all new. In a file renamed in git, the code it kept is old. Run `git add` after a plain `mv`, since git cannot tell an untracked file was renamed.
+
+Three cases are read as old code, because nothing in the lines shows them: a function that falls to one caller because another caller was removed (S30), a function that becomes exported or starts to take a context (S31), and a project that starts to generate mocks (S7). `--all` reports them.
 
 ## Files with a build tag
 
@@ -93,6 +109,8 @@ With neither, both rules check nothing and a `WARN` line says so. Write `Domains
 ## Output and logs
 
 Each check except the style rules prints its first 40 lines and how many more the log holds. `golangci-lint` runs with no limit on repeated findings and without the source lines. The style rules print every finding. The full output of every check goes to the log file named in the last line, in the operating system's temp directory.
+
+Each check prints how long it took, as in `[1.5s]`, and the last line the time of the whole run. The log lists every check too, passed and skipped ones included, and a `setup` line with the time spent before the first one.
 
 ## Exit codes
 

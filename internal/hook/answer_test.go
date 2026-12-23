@@ -10,6 +10,25 @@ import (
 	"github.com/fascari/go-gates/internal/gates"
 )
 
+func TestAdviceOn_ShouldIdentifyTheFindingsWhateverTheirLinesAndTheLog(t *testing.T) {
+	of := func(log, output string) string {
+		return adviceOn(gates.Verdict{
+			Unenforced: []gates.Failure{
+				{
+					Title:  "lint",
+					Output: output,
+				},
+			},
+			Log: log,
+		}).Set
+	}
+	first := of("/logs/1", "a.go:3:5: Limit is global\nb.go:9:1: Fee is global")
+
+	require.Equal(t, first, of("/logs/2", "b.go:12:1: Fee is global\na.go:4:5: Limit is global"))
+	require.NotEqual(t, first, of("/logs/1", "a.go:3:5: Limit is global"))
+	require.Empty(t, adviceOn(gates.Verdict{}))
+}
+
 func TestRemaining_ShouldCountWhatItLeavesOut(t *testing.T) {
 	var lines []string
 	for i := range 50 {

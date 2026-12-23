@@ -30,7 +30,8 @@ func runNestedAppend(pass *analysis.Pass) (any, error) {
 		ast.Inspect(file, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if ok && isNestedAppend(pass, call) {
-				pass.Report(diagnostic(call, codeNestedAppend, "nested append; use slices.Concat"))
+				found := diagnostic(call, codeNestedAppend, "nested append; use slices.Concat")
+				pass.Report(causedBy(found, span(call.Pos(), call.Args[0].Pos())))
 			}
 			return true
 		})

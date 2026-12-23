@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -129,6 +130,63 @@ func TestHook_ShouldCheckWhatTheAgentCommitted(t *testing.T) {
 	require.Contains(t, got.Reason, "loan.go")
 }
 
+func TestHook_ShouldTellTheUserOnceAboutLintTheProjectDoesNotEnforce(t *testing.T) {
+	t.Parallel()
+	project := clitest.Changed(t, "linted")
+	h := newLintingHarness(t, project)
+
+	first := h.stop(t, "s1")
+	sameTree := h.stop(t, "s1")
+	h.edit(t)
+	sameFindings := h.stop(t, "s1")
+	otherSession := h.stop(t, "s2")
+	project.Overlay(t, "lintedagain")
+	otherFindings := h.stop(t, "s1")
+
+	require.Empty(t, first.Decision)
+	require.Contains(t, first.SystemMessage, "loan.go:3:5: Limit is a global variable")
+	require.Empty(t, sameTree)
+	require.Empty(t, sameFindings)
+	require.Equal(t, first.SystemMessage[:80], otherSession.SystemMessage[:80])
+	require.Empty(t, otherFindings.Decision)
+	require.Contains(t, otherFindings.SystemMessage, "fee.go:3:5: Fee is a global variable")
+}
+
+func TestHook_ShouldKeepLintTheProjectDoesNotEnforceApartFromWhatBlocks(t *testing.T) {
+	t.Parallel()
+	h := newLintingHarness(t, clitest.Changed(t, "lintedandunformatted"))
+
+	got := h.stop(t, "s1")
+
+	require.Equal(t, decisionBlock, got.Decision)
+	fix, leave, isSplit := strings.Cut(got.Reason, "Leave these alone and report them to the user")
+	require.True(t, isSplit, got.Reason)
+	require.Contains(t, fix, "FAIL format (gofmt)\nloan.go\n")
+	require.NotContains(t, fix, "global variable")
+	require.Contains(t, leave, "loan.go:3:5: Limit is a global variable")
+}
+
+func TestHook_ShouldBlockOnTheLintOfTheProject(t *testing.T) {
+	t.Parallel()
+	h := newLintingHarness(t, clitest.Changed(t, "projectlint"))
+
+	got := h.stop(t, "s1")
+
+	require.Equal(t, decisionBlock, got.Decision)
+	require.Contains(t, got.Reason, "FAIL lint (golangci-lint, project config)\nloan.go:3:5: Limit is a global variable")
+}
+
+func TestHook_ShouldNotSendTheViolationsOfOldCode(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, clitest.Changed(t, "oldviolation"), adoptedConfig)
+
+	got := h.stop(t, "s1")
+
+	require.Equal(t, decisionBlock, got.Decision)
+	require.Contains(t, got.Reason, "S21")
+	require.NotContains(t, got.Reason, "S22")
+}
+
 func TestHook_ShouldSayWhenItCouldNotCheck(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -186,6 +244,15 @@ func newHarness(t *testing.T, project clitest.Project, config string) harness {
 			"GOMODCACHE=" + clitest.GoEnv(t, "GOMODCACHE"),
 		},
 	}
+}
+
+func newLintingHarness(t *testing.T, project clitest.Project) harness {
+	t.Helper()
+	_, err := exec.LookPath("golangci-lint")
+	require.NoError(t, err, "these tests need golangci-lint, run mise install")
+	h := newHarness(t, project, "nowaiver.md")
+	h.env = append(h.env, "PATH="+os.Getenv("PATH"))
+	return h
 }
 
 func (h harness) stop(t *testing.T, session string, args ...string) answer {

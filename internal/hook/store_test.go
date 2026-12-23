@@ -32,11 +32,14 @@ func TestStore_Blocks_ShouldHoldTheRowOfOneSession(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, untouched)
 
-	require.NoError(t, mine.recordPass("t3"))
+	require.NoError(t, mine.recordPass(pass{
+		Tree: "t3",
+	}))
 	ended, err := mine.blocks()
 	require.NoError(t, err)
 	require.Empty(t, ended)
-	require.True(t, other.hasPassed("t3"))
+	_, passed := other.passOf("t3")
+	require.True(t, passed)
 }
 
 func TestStore_Record_ShouldLoseNoBlockWhenHooksRunAtOnce(t *testing.T) {

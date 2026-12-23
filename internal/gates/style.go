@@ -12,10 +12,10 @@ import (
 func (c *checker) styleGate(ctx context.Context) {
 	scope := c.styleScope()
 	found, err := c.lostTests(ctx)
-	if err == nil && len(scope) > 0 {
+	if err == nil && len(c.stylePackages()) > 0 {
 		var analyzed []finding
 		analyzed, err = c.findings(ctx, scope)
-		found = slices.Concat(found, c.lineDirectives(scope), analyzed)
+		found = slices.Concat(found, analyzed)
 	}
 	if err != nil {
 		c.rep.cannotCheck("style rules", strings.Join(append(lines(found), err.Error()), "\n"))
@@ -43,15 +43,24 @@ func (c *checker) styleScope() map[string]bool {
 }
 
 func (c *checker) findings(ctx context.Context, scope map[string]bool) ([]finding, error) {
-	analyzed, err := c.analyzerFindings(ctx, scope)
+	directives, err := c.render(ctx, c.lineDirectives(scope), scope)
 	if err != nil {
 		return nil, err
 	}
-	unread, err := c.unreadFindings(ctx, scope)
+	analyzed, err := c.analyzerFindings(ctx, scope)
 	if err != nil {
-		return analyzed, err
+		return directives, err
 	}
-	return slices.Concat(analyzed, unread), nil
+	unread, err := c.unreadFindings(ctx, scope)
+	return slices.Concat(directives, analyzed, unread), err
+}
+
+// stylePackages adds the packages where only a widowed test is left to judge.
+func (c *checker) stylePackages() []string {
+	if c.opts.all {
+		return c.pkgs
+	}
+	return packagesOf(slices.Concat(c.files, c.change.widowed))
 }
 
 func (c *checker) warnUnknownDomains() {
@@ -83,7 +92,7 @@ func lines(found []finding) []string {
 	for _, f := range found {
 		key := f.category + f.message
 		if explained[key] {
-			text = append(text, f.position())
+			text = append(text, f.position()+f.note())
 			continue
 		}
 		explained[key] = true

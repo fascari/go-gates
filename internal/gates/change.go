@@ -12,6 +12,8 @@ type (
 	// change holds what a diff touches besides the Go files that can still be read.
 	change struct {
 		removed []string
+		// widowed holds the tests whose source file is gone, renamed or removed.
+		widowed []string
 		module  bool
 		nested  []string
 	}
@@ -33,6 +35,10 @@ func changeIn(root string, names []string) change {
 			found.module = true
 		case strings.HasSuffix(name, ".go") && !isRegularFile(filepath.Join(root, name)):
 			found.removed = append(found.removed, name)
+			test := strings.TrimSuffix(name, ".go") + "_test.go"
+			if !inSkippedDir(root, name) && isRegularFile(filepath.Join(root, test)) {
+				found.widowed = append(found.widowed, test)
+			}
 		default:
 		}
 	}

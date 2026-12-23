@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -15,10 +16,13 @@ import (
 
 const (
 	head = "HEAD"
+
+	// git prints a rename as its score, the old name and the new one.
+	renameFields = 3
 )
 
 var (
-	hunkHeader = regexp.MustCompile(`(?m)^@@ -\S+ \+(\d+)(?:,(\d+))? @@`)
+	hunkHeader = regexp.MustCompile(`(?m)^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 
 	ErrNoWorkTree = errors.New("is not inside a git work tree")
 	ErrNoCommits  = errors.New("has no commits yet")
@@ -29,9 +33,13 @@ type (
 		dir string
 	}
 
+	// Lines is what a change does to one file. Before is the name the file had, or empty when the file is new.
 	Lines struct {
-		all bool
-		set map[int]bool
+		Before string
+
+		added map[int]bool
+		// gaps holds the line before each place that lost lines.
+		gaps map[int]bool
 	}
 )
 
@@ -115,22 +123,57 @@ func (r Repo) AddedLines(ctx context.Context, base, file string) (Lines, error) 
 		return Lines{}, err
 	}
 	tracked, err := r.listed(ctx, "ls-files", "--", file)
-	if err != nil {
+	if err != nil || !tracked {
 		return Lines{}, err
 	}
 	known, err := r.listed(ctx, "ls-tree", "--name-only", mergeBase, "--", file)
 	if err != nil {
 		return Lines{}, err
 	}
-	if !tracked || !known {
-		return Lines{all: true}, nil
+	before := file
+	if !known {
+		if before, err = r.nameBefore(ctx, base, file); err != nil || before == "" {
+			return Lines{}, err
+		}
 	}
-	diff, err := r.git(ctx, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
-		"--merge-base", base, "--", file)
+	diff, err := r.git(ctx, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames",
+		"--merge-base", base, "--", before, file)
 	if err != nil {
 		return Lines{}, fmt.Errorf("diffing %s: %w", file, err)
 	}
-	return parseHunks(diff), nil
+	return parseHunks(before, diff), nil
+}
+
+// nameBefore returns nothing for a file that the change adds.
+func (r Repo) nameBefore(ctx context.Context, base, file string) (string, error) {
+	out, err := r.git(ctx, "diff", "--relative", "-z", "--name-status", "--find-renames", "--no-ext-diff", "--diff-filter=R",
+		"--merge-base", base)
+	if err != nil {
+		return "", fmt.Errorf("listing renamed files: %w", err)
+	}
+	fields := strings.Split(out, "\x00")
+	for renamed := range slices.Chunk(fields, renameFields) {
+		if len(renamed) == renameFields && renamed[2] == file {
+			return renamed[1], nil
+		}
+	}
+	return "", nil
+}
+
+// NamesAt lists the files a directory held at a commit.
+func (r Repo) NamesAt(ctx context.Context, commit, dir string) ([]string, error) {
+	out, err := r.git(ctx, "ls-tree", "-z", "--name-only", commit, "--", strings.TrimSuffix(dir, "/")+"/")
+	if err != nil {
+		return nil, fmt.Errorf("listing %s at %s: %w", dir, commit, err)
+	}
+	var names []string
+	paths := strings.SplitSeq(out, "\x00")
+	for path := range paths {
+		if path != "" {
+			names = append(names, filepath.Base(path))
+		}
+	}
+	return names, nil
 }
 
 func (r Repo) MergeBase(ctx context.Context, base string) (string, error) {
@@ -162,24 +205,69 @@ func (r Repo) LastCommitDate(ctx context.Context, path string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
+// Has tells whether the change adds or edits a line.
 func (l Lines) Has(line int) bool {
-	return l.all || l.set[line]
+	return l.Before == "" || l.added[line]
 }
 
-func parseHunks(diff string) Lines {
-	lines := Lines{set: map[int]bool{}}
+// Touches tells whether the change adds, edits or removes a line between two lines, both included.
+func (l Lines) Touches(from, to int) bool {
+	for line := from; line <= to; line++ {
+		if l.Has(line) {
+			return true
+		}
+	}
+	return l.LosesBetween(from, to)
+}
+
+// LosesBetween tells whether a line that stood between the two is gone or was rewritten.
+func (l Lines) LosesBetween(from, to int) bool {
+	if l.Before == "" {
+		return true
+	}
+	for line := from; line < to; line++ {
+		if l.gaps[line] {
+			return true
+		}
+	}
+	return false
+}
+
+func parseHunks(before, diff string) Lines {
+	lines := Lines{
+		Before: before,
+
+		added: map[int]bool{},
+		gaps:  map[int]bool{},
+	}
 	hunks := hunkHeader.FindAllStringSubmatch(diff, -1)
 	for _, m := range hunks {
-		start, _ := strconv.Atoi(m[1])
-		count := 1
-		if m[2] != "" {
-			count, _ = strconv.Atoi(m[2])
-		}
+		removed, count := countIn(m[1]), countIn(m[3])
+		start, _ := strconv.Atoi(m[2])
 		for i := range count {
-			lines.set[start+i] = true
+			lines.added[start+i] = true
+		}
+		switch {
+		case removed == 0:
+		case count == 0:
+			// With nothing added, git names the line before the hunk.
+			lines.gaps[start] = true
+		default:
+			for i := range count + 1 {
+				lines.gaps[start-1+i] = true
+			}
 		}
 	}
 	return lines
+}
+
+// A hunk header leaves out a count of one.
+func countIn(field string) int {
+	if field == "" {
+		return 1
+	}
+	count, _ := strconv.Atoi(field)
+	return count
 }
 
 func (r Repo) listed(ctx context.Context, args ...string) (bool, error) {

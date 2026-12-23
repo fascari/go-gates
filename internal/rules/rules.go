@@ -203,7 +203,7 @@ func testRules() []rule {
 		},
 		{
 			analyzer: unpairedTestFile(),
-			code:     codeUnpaired,
+			code:     CodeUnpaired,
 			hard:     true,
 		},
 		{

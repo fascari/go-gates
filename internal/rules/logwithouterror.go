@@ -29,7 +29,7 @@ func logWithoutError() *analysis.Analyzer {
 				}
 				failed := failedError(pass, stmt.Cond)
 				if failed != nil && !mentions(pass, stmt.Body, failed) {
-					reportBlindLogs(pass, stmt.Body)
+					reportBlindLogs(pass, stmt)
 				}
 			})
 			return nil, nil
@@ -70,16 +70,18 @@ func mentions(pass *analysis.Pass, node ast.Node, variable types.Object) bool {
 	return found
 }
 
-func reportBlindLogs(pass *analysis.Pass, body *ast.BlockStmt) {
-	ast.Inspect(body, func(n ast.Node) bool {
+func reportBlindLogs(pass *analysis.Pass, branch *ast.IfStmt) {
+	ast.Inspect(branch.Body, func(n ast.Node) bool {
 		switch node := n.(type) {
 		case *ast.IfStmt:
 			return failedError(pass, node.Cond) == nil
 		case *ast.CallExpr:
 			fn := calledFunc(pass, node)
 			if fn != nil && failureLogMethod.MatchString(fn.Name()) && logs(pass, node) && len(errorsIn(pass, node)) == 0 {
-				pass.Report(diagnostic(node, codeLogWithoutError,
-					"failure logged without its error; add the error, or the cause is lost"))
+				found := diagnostic(node, codeLogWithoutError,
+					"failure logged without its error; add the error, or the cause is lost")
+				// Another line of the branch may have read the error and gone.
+				pass.Report(causedByRemovalIn(causedBy(found, node, branch.Cond), branch.Body))
 			}
 		default:
 		}

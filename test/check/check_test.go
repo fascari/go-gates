@@ -28,6 +28,9 @@ const (
 
 var (
 	gateLine    = regexp.MustCompile(`(?m)^(PASS|FAIL|WARN|SKIPPED|NOT RUN) .*$`)
+	duration    = regexp.MustCompile(` \[\d+\.\ds\]$`)
+	hardLine    = regexp.MustCompile(`(?m)^ +HARD +(S\d+) +(\S+:\d+)`)
+	oldLine     = regexp.MustCompile(`(?m)^ +WARN +(S\d+) +(\S+:\d+).* \(existing code\)$`)
 	styleLine   = regexp.MustCompile(`(?m)^ +(HARD|WARN) +(S\d+) +(\S+:\d+)`)
 	lintFinding = regexp.MustCompile(`(?m)^ +(\S+\.go:\d+):\d+: .*\((\w+)\)$`)
 )
@@ -52,7 +55,7 @@ func TestCheck_ShouldPassACleanProject(t *testing.T) {
 		"WARN     style rules S20 and S31 are off: no domain is known, record Domains: in the repo config, or Domains: none",
 		"PASS     style rules (0 hard, 0 warn, 3 file(s) checked)",
 		"PASS     tests",
-	}, gateLine.FindAllString(got.Stdout, -1))
+	}, gateLines(got.Stdout))
 }
 
 func TestCheck_ShouldFailWhenTheChangeBreaksAGate(t *testing.T) {
@@ -139,6 +142,80 @@ func TestCheck_ShouldFailOnHardStyleFindings(t *testing.T) {
 	}, matches(styleLine, got.Stdout))
 }
 
+func TestCheck_ShouldFailOnlyOnTheStyleViolationsTheChangeMakes(t *testing.T) {
+	tests := []struct {
+		name     string
+		fixture  string
+		remove   string
+		wantExit int
+		wantHard []string
+		wantOld  []string
+	}{
+		{
+			name:     "should warn when the edited files already had the violations",
+			fixture:  "oldviolations",
+			wantExit: 0,
+			wantOld: []string{
+				"S1 internal/app/loan/late_days.go:1",
+				"S19 internal/app/loan/loan.go:19",
+				"S20 internal/app/loan/loan.go:9",
+				"S22 internal/app/loan/loan.go:24",
+				"S23 internal/app/loan/loan.go:32",
+				"S24 internal/app/loan/loan.go:43",
+				"S26 internal/app/loan/fixtures_test.go:1",
+				"S27 internal/app/loan/fixtures_test.go:1",
+				"S30 internal/app/loan/loan.go:70",
+				"S31 internal/app/loan/loan.go:55",
+				"S33 internal/app/loan/loan.go:62",
+				"S36 internal/app/loan/loan.go:48",
+			},
+		},
+		{
+			name:     "should fail when an added file or an edit of old code makes the violations",
+			fixture:  "madeviolations",
+			wantExit: 1,
+			wantHard: []string{
+				"S19 internal/app/loan/loan.go:68",
+				"S20 internal/app/loan/loan.go:9",
+				"S23 internal/app/loan/loan.go:22",
+				"S23 internal/app/loan/loan.go:31",
+				"S24 internal/app/loan/loan.go:40",
+				"S25 internal/app/loan/utils.go:1",
+				"S26 internal/app/loan/member_test.go:1",
+				"S28 internal/app/loan/remote_test.go:9",
+				"S30 internal/app/loan/loan.go:60",
+				"S32 internal/app/loan/loan_test.go:11",
+				"S33 internal/app/loan/loan.go:52",
+				"S36 internal/app/loan/loan.go:45",
+			},
+		},
+		{
+			name:     "should fail on the name of a renamed file and warn about the code it kept",
+			fixture:  "renamedfile",
+			remove:   "loan.go",
+			wantExit: 1,
+			wantHard: []string{"S1 loan_days.go:1", "S27 loan_test.go:1"},
+			wantOld:  []string{"S22 loan_days.go:7"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			project := clitest.Changed(t, tt.fixture)
+			if tt.remove != "" {
+				require.NoError(t, os.Remove(filepath.Join(project.Root, tt.remove)))
+				project.Git(t, "add", "-A")
+			}
+
+			got := check(t, project, flagNoTest, "--waive", "golangci-lint")
+
+			require.Equal(t, tt.wantExit, got.Exit, got.Stdout)
+			require.Equal(t, tt.wantHard, matches(hardLine, got.Stdout))
+			require.Equal(t, tt.wantOld, matches(oldLine, got.Stdout))
+		})
+	}
+}
+
 func TestCheck_ShouldEnforceTheKitLintConfig(t *testing.T) {
 	t.Parallel()
 	requireGolangci(t)
@@ -210,7 +287,7 @@ func TestCheck_ShouldReadIntegrationFilesWithoutTheFlag(t *testing.T) {
 	got := check(t, project, flagAll, flagNoTest)
 
 	require.Equal(t, 1, got.Exit, got.Stdout)
-	require.Contains(t, got.Stdout, failVet+"\n")
+	require.Contains(t, got.Stdout, failVet+" [")
 	require.Contains(t, got.Stdout, "loan_test.go:11:14: fmt.Printf format %d has arg \"late\" of wrong type string")
 	require.Equal(t, []string{"loan_test.go:11 govet"}, matches(lintFinding, got.Stdout))
 	require.Equal(t, []string{"HARD S13 loan_test.go:14"}, matches(styleLine, got.Stdout))
@@ -240,7 +317,7 @@ func TestCheck_ShouldRunWhatTheRepoConfigRecords(t *testing.T) {
 	got := clitest.Run(t, command)
 
 	require.Equal(t, 1, got.Exit, got.Stdout)
-	lines := gateLine.FindAllString(got.Stdout, -1)
+	lines := gateLines(got.Stdout)
 	require.Regexp(t, `^WARN     CI file ci\.yml changed on .*, after the checks were recorded on 2000-01-01`, lines[5])
 	require.Equal(t, []string{
 		"PASS     format (gofmt)",
@@ -332,6 +409,15 @@ func checkCommand(project clitest.Project, args ...string) clitest.Command {
 	return clitest.Command{
 		Args: slices.Concat([]string{"check", "--root", project.Root}, args),
 	}
+}
+
+// gateLines leaves out how long each gate took.
+func gateLines(out string) []string {
+	lines := gateLine.FindAllString(out, -1)
+	for i, line := range lines {
+		lines[i] = duration.ReplaceAllString(line, "")
+	}
+	return lines
 }
 
 func requireGolangci(t *testing.T) {

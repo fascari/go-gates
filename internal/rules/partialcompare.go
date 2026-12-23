@@ -25,9 +25,13 @@ func partialCompare() *analysis.Analyzer {
 			compared := comparedVariables(pass)
 			inspectTests(pass, func(n ast.Node) {
 				loop, ok := n.(*ast.RangeStmt)
-				if ok && compared[reducedInto(pass, loop)] {
-					pass.Report(diagnostic(loop, codePartialCompare,
-						"list of structs reduced to some fields; compare the whole list"))
+				if !ok {
+					return
+				}
+				if comparison := compared[reducedInto(pass, loop)]; comparison != nil {
+					found := diagnostic(loop, codePartialCompare,
+						"list of structs reduced to some fields; compare the whole list")
+					pass.Report(causedBy(found, loop, comparison))
 				}
 			})
 			return nil, nil
@@ -35,16 +39,21 @@ func partialCompare() *analysis.Analyzer {
 	}
 }
 
-func comparedVariables(pass *analysis.Pass) map[types.Object]bool {
-	compared := map[types.Object]bool{}
+// comparedVariables keeps the first comparison of each variable, since a later one adds no violation.
+func comparedVariables(pass *analysis.Pass) map[types.Object]*ast.CallExpr {
+	compared := map[types.Object]*ast.CallExpr{}
 	inspectTests(pass, func(n ast.Node) {
 		call, ok := n.(*ast.CallExpr)
 		if !ok || !isComparison(calledName(pass, call)) {
 			return
 		}
 		for _, arg := range call.Args {
-			if name, isIdent := arg.(*ast.Ident); isIdent && pass.TypesInfo.Uses[name] != nil {
-				compared[pass.TypesInfo.Uses[name]] = true
+			name, isIdent := arg.(*ast.Ident)
+			if !isIdent {
+				continue
+			}
+			if used := pass.TypesInfo.Uses[name]; used != nil && compared[used] == nil {
+				compared[used] = call
 			}
 		}
 	})

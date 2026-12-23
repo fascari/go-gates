@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/fascari/go-gates/internal/gitdiff"
 	"github.com/fascari/go-gates/internal/rules"
 )
 
@@ -29,20 +28,24 @@ type (
 		line     int
 		category string
 		message  string
+		detail   string
 		hard     bool
 		waived   bool
-	}
-
-	addedFilter struct {
-		repo  gitdiff.Repo
-		base  string
-		cache map[string]gitdiff.Lines
+		// existing marks a violation the change did not make, which no longer fails the gate.
+		existing bool
 	}
 
 	vetDiagnostic struct {
-		Posn     string `json:"posn"`
-		Category string `json:"category"`
-		Message  string `json:"message"`
+		Posn     string       `json:"posn"`
+		Category string       `json:"category"`
+		Message  string       `json:"message"`
+		Related  []vetRelated `json:"related"`
+	}
+
+	vetRelated struct {
+		Posn    string `json:"posn"`
+		End     string `json:"end"`
+		Message string `json:"message"`
 	}
 
 	analyzerResult struct {
@@ -57,7 +60,7 @@ func (c *checker) analyzerFindings(ctx context.Context, scope map[string]bool) (
 		return nil, fmt.Errorf("finding the go-gates executable: %w", err)
 	}
 	vet := []string{"vet", "-vettool=" + exe, "-json"}
-	args := slices.Concat(vet, rules.DomainsArguments(c.opts.domains), c.tagFlags(), c.pkgs)
+	args := slices.Concat(vet, rules.DomainsArguments(c.opts.domains), c.tagFlags(), c.stylePackages())
 	cmd := c.command(ctx, "go", args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -115,48 +118,74 @@ func (r *analyzerResult) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func (f addedFilter) has(ctx context.Context, file string, line int) (bool, error) {
-	lines, known := f.cache[file]
-	if !known {
-		var err error
-		if lines, err = f.repo.AddedLines(ctx, f.base, file); err != nil {
-			return false, err
-		}
-		f.cache[file] = lines
-	}
-	return lines.Has(line), nil
-}
-
 func (c *checker) render(ctx context.Context, diagnostics []vetDiagnostic, scope map[string]bool) ([]finding, error) {
-	added := addedFilter{
-		repo:  c.repo,
-		base:  c.opts.base,
-		cache: map[string]gitdiff.Lines{},
-	}
+	past := c.newHistory()
+	// A package is read again with its tests, so the same finding may come twice.
 	seen := map[finding]bool{}
 	var found []finding
 	for _, d := range diagnostics {
 		file, line, ok := c.locate(d.Posn)
-		if !ok || !scope[file] {
+		if !ok || !c.isInScope(d.Category, file, scope) {
 			continue
 		}
-		if c.opts.addedOnly {
-			isAdded, err := added.has(ctx, file, line)
-			if err != nil {
-				return nil, err
-			}
-			if !isAdded {
-				continue
-			}
-		}
 		f := c.classify(d, file, line)
-		if !seen[f] {
-			seen[f] = true
+		if seen[f] {
+			continue
+		}
+		seen[f] = true
+		var err error
+		if f, err = c.judge(ctx, past, f, c.causesOf(d)); err != nil {
+			return nil, err
+		}
+		if !f.existing || !c.opts.addedOnly {
 			found = append(found, f)
 		}
 	}
 	slices.SortFunc(found, compareFindings)
 	return found, nil
+}
+
+func (c *checker) isInScope(code, file string, scope map[string]bool) bool {
+	return scope[file] || (code == rules.CodeUnpaired && slices.Contains(c.change.widowed, file))
+}
+
+// judge asks the history only when the answer matters, since each file costs some git commands.
+func (c *checker) judge(ctx context.Context, past history, f finding, causes []cause) (finding, error) {
+	matters := c.opts.addedOnly || (f.hard && !c.opts.all)
+	if !matters {
+		return f, nil
+	}
+	isNew, err := past.makes(ctx, f, causes)
+	f.existing = !isNew
+	f.hard = isNew && f.hard
+	return f, err
+}
+
+// causesOf falls back to the reported line for a rule that names no other.
+func (c *checker) causesOf(d vetDiagnostic) []cause {
+	related := d.Related
+	if len(related) == 0 {
+		related = []vetRelated{
+			{
+				Posn: d.Posn,
+				End:  d.Posn,
+			},
+		}
+	}
+	var causes []cause
+	for _, r := range related {
+		file, from, ok := c.locate(r.Posn)
+		_, to, ends := c.locate(r.End)
+		if ok && ends {
+			causes = append(causes, cause{
+				file:      file,
+				from:      from,
+				to:        to,
+				isRemoval: r.Message == rules.CauseRemoval,
+			})
+		}
+	}
+	return causes
 }
 
 func compareFindings(a, b finding) int {
@@ -178,22 +207,34 @@ func (c *checker) locate(posn string) (file string, line int, ok bool) {
 
 func (c *checker) classify(d vetDiagnostic, file string, line int) finding {
 	isWaived := c.opts.waive.has(d.Category)
+	detail := ""
+	if !rules.HasLineCause(d.Category) && len(d.Related) > 0 {
+		detail = d.Related[0].Message
+	}
 	return finding{
 		file:     file,
 		line:     line,
 		category: d.Category,
 		message:  d.Message,
+		detail:   detail,
 		hard:     c.hardCodes[d.Category] && !isWaived,
 		waived:   isWaived,
 	}
 }
 
 func (f finding) String() string {
-	text := f.position() + "  " + f.message
-	if f.waived {
-		return text + " (waived by the project)"
+	return f.position() + "  " + f.message + f.note()
+}
+
+func (f finding) note() string {
+	switch {
+	case f.waived:
+		return " (waived by the project)"
+	case f.existing:
+		return " (existing code)"
+	default:
+		return ""
 	}
-	return text
 }
 
 func (f finding) position() string {
@@ -205,6 +246,9 @@ func (f finding) position() string {
 }
 
 func (c *checker) unreadFindings(ctx context.Context, scope map[string]bool) ([]finding, error) {
+	if len(scope) == 0 {
+		return nil, nil
+	}
 	args := []string{"list", "-f", `{{range .IgnoredGoFiles}}{{$.Dir}}/{{.}}{{"\n"}}{{end}}`}
 	args = slices.Concat(args, c.tagFlags(), c.pkgs)
 	out, err := c.capture(ctx, "go", args...)

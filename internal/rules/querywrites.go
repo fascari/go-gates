@@ -29,9 +29,13 @@ func queryWrites() *analysis.Analyzer {
 		Run: func(pass *analysis.Pass) (any, error) {
 			inspectSource(pass, func(n ast.Node) {
 				fn, ok := n.(*ast.FuncDecl)
-				if ok && fn.Body != nil && queryName.MatchString(fn.Name.Name) && writesDatabase(pass, fn.Body) {
-					pass.Report(diagnostic(fn, codeQueryWrites,
-						fmt.Sprintf("%s reads as a query and writes; name what it does, such as Reserve or Mark", fn.Name.Name)))
+				if !ok || fn.Body == nil || !queryName.MatchString(fn.Name.Name) {
+					return
+				}
+				if write := databaseWrite(pass, fn.Body); write != nil {
+					found := diagnostic(fn, codeQueryWrites,
+						fmt.Sprintf("%s reads as a query and writes; name what it does, such as Reserve or Mark", fn.Name.Name))
+					pass.Report(causedBy(found, fn.Name, write))
 				}
 			})
 			return nil, nil
@@ -39,12 +43,13 @@ func queryWrites() *analysis.Analyzer {
 	}
 }
 
-func writesDatabase(pass *analysis.Pass, body *ast.BlockStmt) bool {
-	found := false
+func databaseWrite(pass *analysis.Pass, body *ast.BlockStmt) *ast.CallExpr {
+	var found *ast.CallExpr
 	ast.Inspect(body, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		found = found || (ok && isDatabaseWrite(pass, call))
-		return !found
+		if call, ok := n.(*ast.CallExpr); ok && found == nil && isDatabaseWrite(pass, call) {
+			found = call
+		}
+		return found == nil
 	})
 	return found
 }

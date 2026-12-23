@@ -24,6 +24,8 @@ type (
 		label string
 		dir   string
 		help  string
+		// isProject is false for a config that the CI of the project does not know.
+		isProject bool
 	}
 )
 
@@ -61,8 +63,10 @@ func (c *checker) golangciGate(ctx context.Context) {
 		c.rep.pass(title)
 	case c.opts.waive.has(waiveWholeGolangci):
 		c.rep.waived(title, withError(out, err))
-	case exitedWith(err, exitIssuesFound):
+	case exitedWith(err, exitIssuesFound) && cfg.isProject:
 		c.rep.fail(title, out)
+	case exitedWith(err, exitIssuesFound):
+		c.rep.failUnenforced(title, out)
 	default:
 		c.rep.cannotCheck(title, withError(out, err))
 	}
@@ -82,11 +86,13 @@ func reportFormats() []string {
 }
 
 // runFlags lets two runs overlap, and prints each finding once with nothing cut by golangci-lint's own limits.
+// It names the text output, which golangci-lint leaves out once another format has a path.
 func runFlags() []string {
 	return []string{
 		"--allow-parallel-runners",
 		"--max-issues-per-linter=0",
 		"--max-same-issues=0",
+		"--output.text.path=stdout",
 		"--output.text.print-issued-lines=false",
 	}
 }
@@ -139,7 +145,8 @@ func (c *checker) selectGolangci(ctx context.Context) (golangciConfig, error) {
 	out, err := c.capture(ctx, "golangci-lint", "config", "path")
 	if err == nil {
 		return golangciConfig{
-			label: "project config",
+			label:     "project config",
+			isProject: true,
 		}, nil
 	}
 	if !exitedWith(err, exitNoConfigFile) {

@@ -43,7 +43,7 @@ func TestParseHunks_ShouldListTheLinesEachHunkAdds(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := parseHunks(tt.diff)
+			got := parseHunks(committedFile, tt.diff)
 			var lines []int
 			for n := 1; n <= 20; n++ {
 				if got.Has(n) {
@@ -216,6 +216,73 @@ func TestRepo_AddedLines_ShouldTreatAnUntrackedFileAsAllAdded(t *testing.T) {
 
 	require.NoError(t, err)
 	require.True(t, got.Has(1))
+}
+
+func TestRepo_AddedLines_ShouldFollowAFileTheChangeRenames(t *testing.T) {
+	repo := newRepo(t)
+	write(t, filepath.Join(repo.dir, "long.go"), "package x\n\nvar a = 1\n\nvar b = 2\n\nvar c = 3\n")
+	runGit(t, repo.dir, "add", "-A")
+	runGit(t, repo.dir, "commit", "-q", "-m", "long")
+	require.NoError(t, os.Remove(filepath.Join(repo.dir, "long.go")))
+	write(t, filepath.Join(repo.dir, "renamed.go"), "package x\n\nvar a = 1\n\nvar b = 2\n\nvar c = 4\n")
+	runGit(t, repo.dir, "add", "-A")
+
+	got, err := repo.AddedLines(t.Context(), "HEAD", "renamed.go")
+
+	require.NoError(t, err)
+	require.Equal(t, "long.go", got.Before)
+	require.False(t, got.Has(3))
+	require.True(t, got.Has(7))
+}
+
+func TestLines_Touches_ShouldSeeALineThatIsGone(t *testing.T) {
+	lines := parseHunks(committedFile, "@@ -5,2 +4,0 @@\n-x\n-y\n")
+	tests := []struct {
+		name string
+		from int
+		to   int
+		want bool
+	}{
+		{
+			name: "should be touched when the line stood inside",
+			from: 3,
+			to:   6,
+			want: true,
+		},
+		{
+			name: "should not be touched when the line stood right after",
+			from: 3,
+			to:   4,
+			want: false,
+		},
+		{
+			name: "should not be touched when the line stood right before",
+			from: 5,
+			to:   8,
+			want: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, lines.Touches(tt.from, tt.to))
+		})
+	}
+}
+
+func TestRepo_NamesAt_ShouldListTheDirectoryAtTheCommit(t *testing.T) {
+	repo := newRepo(t)
+	write(t, filepath.Join(repo.dir, "sub/b.go"), "package sub\n")
+	runGit(t, repo.dir, "add", "-A")
+	runGit(t, repo.dir, "commit", "-q", "-m", "sub")
+	require.NoError(t, os.Remove(filepath.Join(repo.dir, "sub/b.go")))
+
+	inSub, err := repo.NamesAt(t.Context(), head, "sub")
+	require.NoError(t, err)
+	atRoot, err := repo.NamesAt(t.Context(), head, ".")
+	require.NoError(t, err)
+
+	require.Equal(t, []string{"b.go"}, inSub)
+	require.Equal(t, []string{committedFile, "notes.txt", "sub"}, atRoot)
 }
 
 func TestRepo_LastCommitDate_ShouldReportTheLastCommitDateOfAFile(t *testing.T) {

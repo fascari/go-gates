@@ -12,6 +12,7 @@ import (
 const (
 	modulesReadonly = "--modules-download-mode=readonly"
 	withIntegration = "--build-tags=integration"
+	textToStdout    = "--output.text.path=stdout"
 )
 
 func TestChecker_GolangciArgs_ShouldScopeTheRun(t *testing.T) {
@@ -117,11 +118,11 @@ func TestChecker_GolangciArgs_ShouldNotLetTheProjectConfigWriteToTheProject(t *t
 		wantFlags []string
 	}{
 		{
-			name: "should silence each report format the release lists and leave text alone",
+			name: "should silence each report format the release lists but text",
 			root: t.TempDir(),
 			cfg:  golangciConfig{help: help},
 			wantFlags: []string{
-				modulesReadonly, withIntegration,
+				modulesReadonly, withIntegration, textToStdout,
 				"--output.checkstyle.path=" + os.DevNull, "--output.json.path=" + os.DevNull,
 			},
 		},
@@ -129,7 +130,7 @@ func TestChecker_GolangciArgs_ShouldNotLetTheProjectConfigWriteToTheProject(t *t
 			name:      "should pass no report flag a release does not list",
 			root:      t.TempDir(),
 			cfg:       golangciConfig{help: "--output.text.path stdout\n"},
-			wantFlags: []string{modulesReadonly, withIntegration},
+			wantFlags: []string{modulesReadonly, withIntegration, textToStdout},
 		},
 		{
 			name:      "should read the vendor directory when the project has one",

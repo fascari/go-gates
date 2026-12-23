@@ -27,7 +27,8 @@ func tooManyArguments() *analysis.Analyzer {
 					return
 				}
 				if count := countArguments(pass, fn); count > maxArguments && !isRequiredMethod(pass, fn) {
-					pass.Report(diagnostic(fn, codeTooManyArguments, fmt.Sprintf(tooManyArgumentsFormat, count, maxArguments)))
+					found := diagnostic(fn, codeTooManyArguments, fmt.Sprintf(tooManyArgumentsFormat, count, maxArguments))
+					pass.Report(causedBy(found, span(fn.Pos(), fn.Type.Params.End())))
 				}
 			})
 			return nil, nil
