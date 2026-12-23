@@ -20,7 +20,7 @@ type (
 	fileRule struct {
 		code      string
 		message   string
-		forbidden func(base string) bool
+		forbidden func(path string) bool
 	}
 )
 
@@ -47,7 +47,7 @@ func fileAnalyzer(name, doc string, rule fileRule) *analysis.Analyzer {
 		Run: func(pass *analysis.Pass) (any, error) {
 			for _, file := range pass.Files {
 				tokenFile := pass.Fset.File(file.Pos())
-				if rule.forbidden(filepath.Base(tokenFile.Name())) {
+				if rule.forbidden(tokenFile.Name()) {
 					pass.Report(diagnosticAt(tokenFile.Pos(0), rule.code, rule.message))
 				}
 			}
@@ -56,8 +56,12 @@ func fileAnalyzer(name, doc string, rule fileRule) *analysis.Analyzer {
 	}
 }
 
-func hasUnderscore(base string) bool {
-	name := strings.TrimSuffix(strings.TrimSuffix(base, ".go"), "_test")
+func hasUnderscore(path string) bool {
+	name := strings.TrimSuffix(strings.TrimSuffix(filepath.Base(path), ".go"), "_test")
+	return strings.Contains(withoutPlatform(name), "_")
+}
+
+func withoutPlatform(name string) string {
 	for range maxPlatformSuffixes {
 		cut := strings.LastIndex(name, "_")
 		if cut < 0 || !isPlatform(name[cut+1:]) {
@@ -65,7 +69,7 @@ func hasUnderscore(base string) bool {
 		}
 		name = name[:cut]
 	}
-	return strings.Contains(name, "_")
+	return name
 }
 
 // go/build owns the lists of known systems and architectures, and it keeps them private.
@@ -82,6 +86,7 @@ func isPlatform(word string) bool {
 	return err == nil && !matches
 }
 
-func isForbiddenTestName(base string) bool {
+func isForbiddenTestName(path string) bool {
+	base := filepath.Base(path)
 	return base == "export_test.go" || strings.HasSuffix(base, "_internal_test.go")
 }

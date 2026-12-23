@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -23,8 +24,12 @@ type (
 	}
 )
 
-// A rule is added here only, so the vet tool and the gate always agree on what runs and what fails.
+// A rule is added to one of the four lists here only, so the vet tool and the gate always agree on what runs and what fails.
 func catalog() []rule {
+	return slices.Concat(sourceRules(), designRules(), behaviorRules(), testRules())
+}
+
+func sourceRules() []rule {
 	return []rule{
 		{
 			analyzer: fileName(),
@@ -32,43 +37,9 @@ func catalog() []rule {
 			hard:     true,
 		},
 		{
-			analyzer: testFileName(),
-			code:     codeTestFileName,
-			hard:     true,
-		},
-		{
-			analyzer: testifyAssert(),
-			code:     codeTestifyAssert,
-			hard:     true,
-		},
-		{
-			analyzer: timeNowInTest(),
-			code:     codeTimeNowInTest,
-		},
-		{
-			analyzer: oneLineRow(),
-			code:     codeOneLineRow,
-			hard:     true,
-		},
-		{
-			analyzer: handWrittenDouble(),
-			code:     codeHandWrittenDouble,
-			hardWith: func(project Project) bool {
-				return project.GeneratesMocks
-			},
-		},
-		{
 			analyzer: exitOutsideMain(),
 			code:     codeExitOutsideMain,
 			hard:     true,
-		},
-		{
-			analyzer: ticketInTestName(),
-			code:     codeTicketInTestName,
-		},
-		{
-			analyzer: bareIntegerKey(),
-			code:     codeBareIntegerKey,
 		},
 		{
 			analyzer: packageDoc(),
@@ -96,6 +67,166 @@ func catalog() []rule {
 	}
 }
 
+func designRules() []rule {
+	return []rule{
+		{
+			analyzer: tooManyArguments(),
+			code:     codeTooManyArguments,
+			hard:     true,
+		},
+		{
+			analyzer: domainImport(),
+			code:     codeDomainImport,
+			hard:     true,
+		},
+		{
+			analyzer: elseBranch(),
+			code:     codeElse,
+			hard:     true,
+		},
+		{
+			analyzer: accessorPrefix(),
+			code:     codeAccessorPrefix,
+			hard:     true,
+		},
+		{
+			analyzer: logAndReturn(),
+			code:     codeLogAndReturn,
+			hard:     true,
+		},
+		{
+			analyzer: logWithoutError(),
+			code:     codeLogWithoutError,
+			hard:     true,
+		},
+		{
+			analyzer: emptyLookup(),
+			code:     codeEmptyLookup,
+			hard:     true,
+		},
+		{
+			analyzer: bucketFile(),
+			code:     codeBucketFile,
+			hard:     true,
+		},
+		{
+			analyzer: farFromType(),
+			code:     codeFarFromType,
+		},
+		{
+			analyzer: passThrough(),
+			code:     codePassThrough,
+			hard:     true,
+		},
+		{
+			analyzer: bareSentinel(),
+			code:     codeBareSentinel,
+			hard:     true,
+		},
+	}
+}
+
+func behaviorRules() []rule {
+	return []rule{
+		{
+			analyzer: decodeError(),
+			code:     codeDecodeError,
+		},
+		{
+			analyzer: queryWrites(),
+			code:     codeQueryWrites,
+			hard:     true,
+		},
+		{
+			analyzer: embeddedField(),
+			code:     codeEmbeddedField,
+		},
+		{
+			analyzer: enumZero(),
+			code:     codeEnumZero,
+		},
+		{
+			analyzer: discardedResult(),
+			code:     codeDiscardedResult,
+		},
+		{
+			analyzer: repeatedLiteral(),
+			code:     codeRepeatedLiteral,
+		},
+		{
+			analyzer: defaultValue(),
+			code:     codeDefaultValue,
+		},
+	}
+}
+
+func testRules() []rule {
+	return []rule{
+		{
+			analyzer: testFileName(),
+			code:     codeTestFileName,
+			hard:     true,
+		},
+		{
+			analyzer: testifyAssert(),
+			code:     codeTestifyAssert,
+			hard:     true,
+		},
+		{
+			analyzer: timeNowInTest(),
+			code:     codeTimeNowInTest,
+		},
+		{
+			analyzer: oneLineRow(),
+			code:     codeOneLineRow,
+			hard:     true,
+		},
+		{
+			analyzer: handWrittenDouble(),
+			code:     codeHandWrittenDouble,
+			hardWith: func(project Project) bool {
+				return project.GeneratesMocks
+			},
+		},
+		{
+			analyzer: ticketInTestName(),
+			code:     codeTicketInTestName,
+		},
+		{
+			analyzer: bareIntegerKey(),
+			code:     codeBareIntegerKey,
+		},
+		{
+			analyzer: fileWithoutTest(),
+			code:     codeNoTest,
+			hard:     true,
+		},
+		{
+			analyzer: unpairedTestFile(),
+			code:     codeUnpaired,
+			hard:     true,
+		},
+		{
+			analyzer: externalCallInTest(),
+			code:     codeExternalCall,
+			hard:     true,
+		},
+		{
+			analyzer: productionConstant(),
+			code:     codeProductionConstant,
+		},
+		{
+			analyzer: oneElement(),
+			code:     codeOneElement,
+		},
+		{
+			analyzer: partialCompare(),
+			code:     codePartialCompare,
+			hard:     true,
+		},
+	}
+}
+
 func All() []*analysis.Analyzer {
 	rules := catalog()
 	analyzers := make([]*analysis.Analyzer, 0, len(rules))
@@ -103,6 +234,15 @@ func All() []*analysis.Analyzer {
 		analyzers = append(analyzers, r.analyzer)
 	}
 	return analyzers
+}
+
+func Codes() []string {
+	rules := catalog()
+	codes := make([]string, 0, len(rules))
+	for _, r := range rules {
+		codes = append(codes, r.code)
+	}
+	return codes
 }
 
 func HardCodes(project Project) map[string]bool {
@@ -131,8 +271,18 @@ func isOnOneLine(pass *analysis.Pass, from, to token.Pos) bool {
 }
 
 func inspectTests(pass *analysis.Pass, visit func(ast.Node)) {
+	inspectFiles(pass, visit, isTestFile)
+}
+
+func inspectSource(pass *analysis.Pass, visit func(ast.Node)) {
+	inspectFiles(pass, visit, func(pass *analysis.Pass, file *ast.File) bool {
+		return !isTestFile(pass, file)
+	})
+}
+
+func inspectFiles(pass *analysis.Pass, visit func(ast.Node), wanted func(*analysis.Pass, *ast.File) bool) {
 	for _, file := range pass.Files {
-		if !isTestFile(pass, file) {
+		if !wanted(pass, file) {
 			continue
 		}
 		ast.Inspect(file, func(n ast.Node) bool {
