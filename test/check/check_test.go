@@ -86,10 +86,10 @@ func TestCheck_ShouldFailWhenTheChangeBreaksAGate(t *testing.T) {
 			wantDetail: "example.com/x/member",
 		},
 		{
-			name:       "should fail when go.mod is broken",
-			fixture:    "brokengomod",
+			name:       "should fail when only go.mod changes and breaks the imports",
+			fixture:    "renamedmodule",
 			wantGate:   failVet,
-			wantDetail: "unknown directive: garbage",
+			wantDetail: "no required module provides package example.com/x/member",
 		},
 		{
 			name:       "should fail when a test of a package that imports the change fails",
@@ -288,9 +288,9 @@ func TestCheck_ShouldReadIntegrationFilesWithoutTheFlag(t *testing.T) {
 
 	require.Equal(t, 1, got.Exit, got.Stdout)
 	require.Contains(t, got.Stdout, failVet+" [")
-	require.Contains(t, got.Stdout, "loan_test.go:11:14: fmt.Printf format %d has arg \"late\" of wrong type string")
-	require.Equal(t, []string{"loan_test.go:11 govet"}, matches(lintFinding, got.Stdout))
-	require.Equal(t, []string{"HARD S13 loan_test.go:14"}, matches(styleLine, got.Stdout))
+	require.Contains(t, got.Stdout, "loan_test.go:8:10: (*testing.common).Logf format %d has arg \"late\" of wrong type string")
+	require.Equal(t, []string{"loan_test.go:8 govet"}, matches(lintFinding, got.Stdout))
+	require.Equal(t, []string{"HARD S13 loan_test.go:11"}, matches(styleLine, got.Stdout))
 }
 
 func TestCheck_ShouldRunIntegrationTestsOnlyWithTheFlag(t *testing.T) {

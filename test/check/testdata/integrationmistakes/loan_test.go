@@ -2,13 +2,10 @@
 
 package x
 
-import (
-	"fmt"
-	"testing"
-)
+import "testing"
 
-func TestLoan_ShouldPrint(_ *testing.T) {
-	fmt.Printf("%d\n", "late")
+func TestLoan_ShouldPrint(t *testing.T) {
+	t.Logf("%d", "late")
 }
 
-func TestLoan_ShouldBeEmpty(_ *testing.T) { fmt.Println() }
+func TestLoan_ShouldBeEmpty(t *testing.T) { t.Log("empty") }
