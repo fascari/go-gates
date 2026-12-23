@@ -19,7 +19,7 @@ Use it before you push, in CI, or as the "is it really done?" step for a coding 
 
 ## Install
 
-You need Go 1.27.5 or newer (an older Go downloads that version on first use), `git`, and optionally [`golangci-lint`](https://golangci-lint.run), without which the lint check is `SKIPPED`.
+You need Go 1.27.5 or newer (an older Go downloads that version on first use), `git`, and optionally [`golangci-lint`](https://golangci-lint.run), without which the lint check fails unless your project waives it.
 
 ```bash
 go install github.com/fascari/go-gates/cmd/go-gates@v0.1.1
@@ -50,17 +50,18 @@ In this order:
 | Check | What it runs |
 |---|---|
 | format | `gofmt -l` on the changed files |
-| vet | `go vet` on the changed packages |
+| vet | `go vet` on the whole module, since a change can break a package it does not touch |
 | project checks | the commands your CI runs, when your project records them (see [the repo config](docs/check.md#the-repo-config)) |
 | lint | `golangci-lint` with your project's config, else a default one bundled in go-gates |
 | style rules | go-gates' own rules about names, tests and error handling (see [the rules](docs/rules.md)) |
-| tests | `go test` on the changed packages. `--race` adds the race detector |
+| tests | `go test` on the changed packages and the ones that import them. `--race` adds the race detector |
 
 ## Other commands
 
 | Command | What it does |
 |---|---|
 | `go-gates check` | the checks above |
+| `go-gates hook` | answers an AI agent's harness that asks whether the agent may stop (see [hook](docs/hook.md)) |
 | `go-gates arch [ROOT]` | checks that a Go service keeps the layered layout of the [go-service-architecture skill](https://github.com/fascari/skills/tree/main/skills/go/go-service-architecture) |
 | `go-gates ide --url URL --project DIR FILE...` | runs the inspections of a JetBrains IDE on each file |
 | `go-gates golangci-config` | prints the default golangci-lint config |
@@ -72,6 +73,7 @@ Run `go-gates <command> -h` for the options of `check`, `arch` and `ide`. Everyt
 
 - [Reading the output](docs/output.md): a sample, what each status means and the exit codes
 - [check](docs/check.md): every flag, what counts as "the change", and how it reads your CI setup
+- [hook](docs/hook.md): what it answers to an agent's harness
 - [Style rules](docs/rules.md): each rule, its code and whether it fails the run
 - [arch, ide and the small commands](docs/commands.md)
 - [What it never does](docs/safety.md), and which Go it runs your checks with

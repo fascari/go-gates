@@ -5,6 +5,7 @@ involved.
 
 Commands:
   check             run the gates on the Go files a change touches
+  hook              answer an agent harness that asks whether its agent may stop
   arch              check a Go service against the domain layout
   ide               run the IDE's file inspection through its MCP server
   golangci-config   print the golangci-lint config used when a project has none

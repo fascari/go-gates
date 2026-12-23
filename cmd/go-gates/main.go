@@ -21,6 +21,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	context.AfterFunc(ctx, stop)
 	code := cli.Execute(ctx, os.Args[1:], cli.Streams{
+		In:  os.Stdin,
 		Out: os.Stdout,
 		Err: os.Stderr,
 	})

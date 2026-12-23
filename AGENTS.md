@@ -18,7 +18,8 @@ Before writing Go, read the `## Go` section of `~/.config/agent-skills/repos/<ow
 - `GO_GATES_OLDER_GO` is the `bin` directory of an older Go. Two e2e tests run only when it is set.
 - Gating this repository needs `--root "$PWD"`, because the default `.` is refused as the module of go-gates itself. Pass `--integration` so the analyzers read `e2e_test.go`.
 - Tasks, with mise: `mise run test`, `lint`, `gates`, `build`, `fmt`, `tidy`. The CI in `.github/workflows/ci.yml` is the source of truth for what must pass.
-- A new style rule is added in the `catalog()` of `internal/rules/rules.go` only, so the vet tool and the gate always agree. Document its code in the table of `docs/rules.md`.
+- A new style rule is added to `sourceRules()`, `designRules()`, `behaviorRules()` or `testRules()` in `internal/rules/rules.go` only, so the vet tool and the gate always agree. S34 and S42 are the exceptions and not analyzers: S34 compares two versions of a file and lives in `internal/testloss`, and S42 needs positions that a `//line` directive cannot move and lives in `internal/gates`. Document its code in the table of `docs/rules.md`.
+- The code a rule is tested on is a real Go file under `internal/rules/testdata/src/<rule>/`, with a `// want` comment on each line that must be reported. Never write it as a string in the test.
 - Help text lives in `usage.txt` files embedded with `go:embed`, never in a Go constant.
 
 ### Package layout
@@ -28,7 +29,9 @@ Before writing Go, read the `## Go` section of `~/.config/agent-skills/repos/<ow
 | `cmd/go-gates` | entry point, also the vet tool that `go vet` calls to run the analyzers |
 | `internal/cli` | command dispatch, `help`, `version` and `golangci-config` |
 | `internal/gates` | the `check` gates and their report |
-| `internal/gitdiff` | changed files and added lines from git |
+| `internal/gitdiff` | changed files, added lines and the tree fingerprint from git |
+| `internal/testloss` | tests a change removes or skips, rule S34 |
+| `internal/hook` | the `hook` command, the answer to an agent harness and its memory |
 | `internal/rules` | the style rules as `go/analysis` analyzers |
 | `internal/ide` | the `ide` command, a JSON-RPC client for the IDE's MCP server |
 | `internal/arch` | the `arch` command, the service layout checks |

@@ -6,6 +6,7 @@ import (
 	"github.com/fascari/go-gates/internal/arch"
 	"github.com/fascari/go-gates/internal/assets"
 	"github.com/fascari/go-gates/internal/gates"
+	"github.com/fascari/go-gates/internal/hook"
 	"github.com/fascari/go-gates/internal/ide"
 )
 
@@ -22,6 +23,10 @@ func commands() []command {
 		{
 			name: "check",
 			run:  runCheck,
+		},
+		{
+			name: "hook",
+			run:  runHook,
 		},
 		{
 			name: "ide",
@@ -51,6 +56,16 @@ func runCheck(ctx context.Context, args []string, streams Streams) int {
 		},
 		Stdout: streams.Out,
 		Stderr: streams.Err,
+	})
+}
+
+func runHook(ctx context.Context, args []string, streams Streams) int {
+	return hook.Run(ctx, args, hook.Env{
+		Assets: gates.Assets{
+			KitGolangci: assets.KitGolangci,
+		},
+		Stdin:  streams.In,
+		Stdout: streams.Out,
 	})
 }
 

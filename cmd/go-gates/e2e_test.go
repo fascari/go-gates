@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -40,6 +42,7 @@ const (
 		"CI sources: ci.yml other.yml\nTest: go test ./...\nWaivers:\n" +
 		"- S7: hand-written doubles, per CODEOWNERS:24\n- golangci-lint: the lint is not under test, per lint.yml:2\n" +
 		"Updated: 2000-01-01\n"
+	hookSection = "## Go\nWaivers:\n- golangci-lint: not under test\n"
 )
 
 var (
@@ -53,6 +56,17 @@ type (
 		dir  string
 		args []string
 		env  []string
+	}
+
+	harness struct {
+		dir string
+		env []string
+	}
+
+	hookAnswer struct {
+		Decision      string `json:"decision"`
+		Reason        string `json:"reason"`
+		SystemMessage string `json:"systemMessage"`
 	}
 
 	configFile struct {
@@ -342,7 +356,7 @@ func TestCheck_ShouldGradeEachFixture(t *testing.T) {
 			fixture:  "violations",
 			wantExit: 1,
 			wantOutput: []string{
-				"FAIL     style rules (7 hard, 5 warn, 5 file(s) checked)",
+				"FAIL     style rules (10 hard, 5 warn, 5 file(s) checked)",
 				"HARD  S1   bad_name.go:1",
 				"HARD  S2   export_test.go:1",
 				"HARD  S3   rules_test.go:23",
@@ -388,6 +402,53 @@ func TestCheck_ShouldGradeEachFixture(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCheck_ShouldReportEachDriftOfTheFixture(t *testing.T) {
+	root := copyFixture(t, "drift")
+	withOrigin(t, root, widgetsOrigin)
+	cfg := writeRepoConfig(t, widgetsConfig, "## Go\nDomains: internal/loan internal/catalog\nWaivers:\n- golangci-lint: not under test\n")
+
+	out, exit := checkWithConfig(t, root, cfg, "--all")
+
+	require.Equal(t, 1, exit, out)
+	for _, want := range []string{
+		"HARD  S19  internal/loan/loan.go:17",
+		"HARD  S20  internal/loan/loan.go:8",
+		"HARD  S21  internal/loan/loan.go:43",
+		"HARD  S22  internal/loan/loan.go:25",
+		"HARD  S23  internal/loan/loan.go:34",
+		"HARD  S24  internal/loan/loan.go:31",
+		"HARD  S25  internal/loan/types.go:1",
+		"HARD  S26  internal/loan/fixtures_test.go:1",
+		"HARD  S27  internal/loan/renewal_test.go:1",
+		"HARD  S28  internal/loan/renewal_test.go:9",
+		"WARN  S29  internal/loan/closing.go:3",
+		"HARD  S30  internal/loan/desk.go:20",
+		"HARD  S31  internal/loan/desk.go:15",
+		"HARD  S32  internal/loan/desk_test.go:10",
+	} {
+		require.Contains(t, out, want)
+	}
+}
+
+func TestCheck_ShouldFindTheDriftsTheKitConfigOwns(t *testing.T) {
+	requireGolangci(t)
+	out, _ := check(t, invocation{
+		root: newModule(t, "1.26", map[string]string{
+			"loan.go": "package x\n\nimport \"os\"\n\ntype Loan struct {\n\tid string\n}\n\n" +
+				"func (l Loan) Load() ([]byte, error) {\n\traw, err := os.ReadFile(l.id)\n\tif err != nil {\n\t\treturn nil, nil\n\t}\n" +
+				"\treturn raw, nil\n}\n\ntype Fee struct {\n\tdays int\n}\n\n" +
+				"func (f Fee) Total(late bool) int {\n\tif late {\n\t\treturn f.days\n\t}\n\treturn 0\n}\n",
+		}),
+		args: everything(untested()...),
+		env:  userConfigDir(t.TempDir()),
+	})
+
+	detail := withLog(t, out)
+	require.Contains(t, detail, "but it returns nil (nilerr)")
+	require.Contains(t, detail, "flag-parameter: parameter 'late'")
+	require.NotContains(t, detail, "decorder")
 }
 
 func TestCheck_ShouldFailOnHandWrittenDoublesOnlyWhenMocksAreGenerated(t *testing.T) {
@@ -851,7 +912,7 @@ func TestCheck_ShouldStopWhenTheConfigFlagNamesNoFile(t *testing.T) {
 }
 
 func TestCheck_ShouldNameTheConfigFlagPathAsAbsoluteWhateverTheWorkingDirectory(t *testing.T) {
-	cfg := writeRepoConfig(t, "custom.md", "## Go\nCI checks:\n- echo from-custom\n")
+	cfg := writeRepoConfig(t, "custom.md", "## Go\nCI checks:\n- echo from-custom\nWaivers:\n- golangci-lint: not under test\n")
 	want, err := filepath.EvalSymlinks(cfg.path)
 	require.NoError(t, err)
 
@@ -1150,6 +1211,512 @@ func TestGolangciConfig_ShouldPrintTheKitConfig(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Contains(t, string(out), "linters:")
+}
+
+func TestCheck_ShouldFailWhenTheChangeBreaksAPackageThatImportsIt(t *testing.T) {
+	root := newRepo(t, "1.26", map[string]string{
+		"member/member.go": "package member\n\ntype Member struct {\n\tID string\n}\n",
+		"loan/loan.go": "package loan\n\nimport \"example.com/x/member\"\n\n" +
+			"func Owner(m member.Member) string {\n\treturn m.ID\n}\n",
+	})
+	writeFile(t, filepath.Join(root, "member/member.go"), "package member\n\ntype Member struct {\n\tKey string\n}\n")
+
+	out, exit := check(t, invocation{
+		root: root,
+		args: lintless(),
+	})
+
+	require.Equal(t, 1, exit, out)
+	require.Contains(t, out, "FAIL     vet")
+	require.Contains(t, out, "m.ID undefined")
+}
+
+func TestCheck_ShouldRunTheTestsOfAPackageThatImportsTheChange(t *testing.T) {
+	root := newRepo(t, "1.26", map[string]string{
+		"fee/fee.go": "package fee\n\nfunc Daily() int {\n\treturn 1\n}\n",
+		"loan/loan.go": "package loan\n\nimport \"example.com/x/fee\"\n\n" +
+			"func Total(days int) int {\n\treturn days * fee.Daily()\n}\n",
+		"loan/loan_test.go": "package loan\n\nimport \"testing\"\n\nfunc TestTotal_ShouldChargeEachDay(t *testing.T) {\n" +
+			"\tif got := Total(3); got != 3 {\n\t\tt.Fatalf(\"total = %d\", got)\n\t}\n}\n",
+	})
+	writeFile(t, filepath.Join(root, "fee/fee.go"), "package fee\n\nfunc Daily() int {\n\treturn 2\n}\n")
+
+	out, exit := check(t, invocation{
+		root: root,
+		args: waive("golangci-lint"),
+	})
+
+	require.Equal(t, 1, exit, out)
+	require.Contains(t, out, "FAIL     tests")
+	require.Contains(t, out, "total = 6")
+}
+
+func TestCheck_ShouldCountARemovalAndAModuleFileAsAChange(t *testing.T) {
+	tests := []struct {
+		name    string
+		change  func(t *testing.T, root string)
+		wantOut string
+	}{
+		{
+			name: "should fail when a file others need is removed",
+			change: func(t *testing.T, root string) {
+				t.Helper()
+				require.NoError(t, os.Remove(filepath.Join(root, "member/member.go")))
+			},
+			wantOut: "FAIL     vet",
+		},
+		{
+			name: "should fail when go.mod is broken",
+			change: func(t *testing.T, root string) {
+				t.Helper()
+				writeFile(t, filepath.Join(root, "go.mod"), "module example.com/x\n\ngo 1.26\n\ngarbage\n")
+			},
+			wantOut: "unknown directive: garbage",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := newRepo(t, "1.26", map[string]string{
+				"member/member.go": "package member\n\nconst Limit = 3\n",
+				"loan/loan.go":     "package loan\n\nimport \"example.com/x/member\"\n\nconst Limit = member.Limit\n",
+			})
+			tt.change(t, root)
+
+			out, exit := check(t, invocation{
+				root: root,
+				args: lintless(),
+			})
+
+			require.Equal(t, 1, exit, out)
+			require.Contains(t, out, tt.wantOut)
+		})
+	}
+}
+
+func TestCheck_ShouldNameANestedModuleItDoesNotCheck(t *testing.T) {
+	root := newRepo(t, "1.26", map[string]string{
+		"tools/go.mod": "module example.com/tools\n",
+	})
+	writeFile(t, filepath.Join(root, "tools/t.go"), "package tools\n")
+
+	out, exit := check(t, invocation{
+		root: root,
+	})
+
+	require.Equal(t, 0, exit, out)
+	require.Contains(t, out, "WARN     changed but not checked, because each is a module of its own: tools")
+}
+
+func TestCheck_ShouldFailWhenGolangciIsMissing(t *testing.T) {
+	in := invocation{
+		root: copyFixture(t, "clean"),
+		args: everything(untested()...),
+		env:  withoutGolangci(t),
+	}
+
+	out, exit := check(t, in)
+	require.Equal(t, 1, exit, out)
+	require.Contains(t, out, "FAIL     lint (golangci-lint)")
+	require.Contains(t, out, "golangci-lint is not installed")
+
+	in.args = withoutLintAndTests()
+	waived, exit := check(t, in)
+	require.Equal(t, 0, exit, waived)
+	require.Contains(t, waived, "SKIPPED  lint (golangci-lint is not installed, waived by the project)")
+	require.Contains(t, waived, "0 failed gate(s), 3 skipped,")
+}
+
+func TestCheck_ShouldStopWhenTheConfigNamesWhatDoesNotExist(t *testing.T) {
+	tests := []struct {
+		name    string
+		section string
+		wantErr string
+	}{
+		{
+			name:    "should stop when a label is unknown",
+			section: "Domain: internal/loan\n",
+			wantErr: `unknown label "Domain:"`,
+		},
+		{
+			name:    "should stop when a domain is not a directory",
+			section: "Domains: internal/lone\n",
+			wantErr: "domain internal/lone is not a directory of ",
+		},
+		{
+			name:    "should stop when a waiver names no rule",
+			section: "Waivers:\n- S99: typo\n",
+			wantErr: `waiver "S99" names no style rule`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := writeRepoConfig(t, widgetsConfig, "## Go\n"+tt.section)
+
+			out, exit := checkWithConfig(t, repoWithOrigin(t, widgetsOrigin), cfg)
+
+			require.Equal(t, 2, exit, out)
+			require.Contains(t, out, tt.wantErr)
+			require.NotContains(t, out, "PASS")
+		})
+	}
+}
+
+func TestCheck_ShouldKeepTheDomainsWhenACheckFlagIsGiven(t *testing.T) {
+	root := copyFixture(t, "drift")
+	withOrigin(t, root, widgetsOrigin)
+	cfg := writeRepoConfig(t, widgetsConfig, "## Go\nDomains: internal/loan internal/catalog\n")
+
+	out, _ := checkWithConfig(t, root, cfg, everything(waive("golangci-lint")...)...)
+
+	require.Contains(t, out, flagsNote+"; only Domains: comes from "+cfg.path)
+	require.Contains(t, out, "HARD  S20  internal/loan/loan.go:8")
+}
+
+func TestCheck_ShouldSayWhenTheDomainRulesAreOff(t *testing.T) {
+	const note = "style rules S20 and S31 are off"
+	unknown, _ := checkWithConfig(t, repoWithOrigin(t, widgetsOrigin), writeRepoConfig(t, widgetsConfig, goSection))
+	none, _ := checkWithConfig(t, repoWithOrigin(t, widgetsOrigin), writeRepoConfig(t, widgetsConfig, goSection+"Domains: none\n"))
+
+	require.Contains(t, unknown, note)
+	require.NotContains(t, none, note)
+}
+
+func TestCheck_ShouldFailWhenALineDirectiveHidesAFile(t *testing.T) {
+	root := newRepo(t, "1.26", nil)
+	writeFile(t, filepath.Join(root, "f.go"), "package x\n\n//line /elsewhere/f.go:1\nfunc GetFee(a, b, c, d int) int {\n\treturn a\n}\n")
+
+	out, exit := check(t, invocation{
+		root: root,
+		args: lintless(),
+	})
+
+	require.Equal(t, 1, exit, out)
+	require.Contains(t, out, "HARD  S42  f.go:3")
+}
+
+func TestCheck_ShouldRejectANolintWithNoReason(t *testing.T) {
+	requireGolangci(t)
+	root := newRepo(t, "1.26", nil)
+	writeFile(t, filepath.Join(root, "f.go"), "package x\n\nimport \"os\"\n\nfunc Drop(name string) {\n\tos.Remove(name) //nolint\n}\n")
+
+	out, exit := check(t, invocation{
+		root: root,
+		args: untested(),
+		env:  userConfigDir(t.TempDir()),
+	})
+
+	require.Equal(t, 1, exit, out)
+	require.Contains(t, out, "(nolintlint)")
+}
+
+func TestCheck_ShouldWarnAboutATestTheChangeRemoves(t *testing.T) {
+	root := copyFixture(t, "clean")
+	git(t, root, "init", "-q", "-b", "main")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "init")
+	require.NoError(t, os.Remove(filepath.Join(root, "loan_test.go")))
+
+	out, exit := check(t, invocation{
+		root: root,
+		args: lintless(),
+	})
+
+	require.Equal(t, 0, exit, out)
+	require.Contains(t, out, "WARN  S34  loan_test.go:1  test file removed with 1 test(s)")
+}
+
+func TestHook_ShouldStaySilentWhenThereIsNothingToFix(t *testing.T) {
+	adopted := writeRepoConfig(t, widgetsConfig, hookSection)
+	clean := newRepo(t, "1.26", nil)
+	withOrigin(t, clean, widgetsOrigin)
+	unformatted := brokenRepo(t)
+	tests := []struct {
+		name string
+		cwd  string
+		cfg  configFile
+	}{
+		{
+			name: "should be silent when every gate passes",
+			cwd:  repoWithOrigin(t, widgetsOrigin),
+			cfg:  adopted,
+		},
+		{
+			name: "should be silent when no go.mod is found",
+			cwd:  t.TempDir(),
+			cfg:  adopted,
+		},
+		{
+			name: "should be silent when nothing changed",
+			cwd:  clean,
+			cfg:  adopted,
+		},
+		{
+			name: "should be silent when the repository has no config",
+			cwd:  unformatted,
+			cfg:  writeRepoConfig(t, "acme-other.md", hookSection),
+		},
+		{
+			name: "should be silent when the config has no Go section",
+			cwd:  unformatted,
+			cfg:  writeRepoConfig(t, widgetsConfig, "## Branch\nName: x\n"),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Empty(t, newHarness(t, tt.cfg).stop(t, stopEvent("s1", tt.cwd)))
+		})
+	}
+}
+
+func TestHook_ShouldBlockOnceForTheSameTree(t *testing.T) {
+	root := brokenRepo(t)
+	h := newHarness(t, writeRepoConfig(t, widgetsConfig, hookSection))
+	before := snapshot(t, root)
+
+	first := h.stop(t, stopEvent("s1", root))
+	again := h.stop(t, stopEvent("s1", root))
+	otherSession := h.stop(t, stopEvent("s2", root))
+
+	require.Equal(t, "block", first.Decision)
+	require.Empty(t, first.SystemMessage)
+	require.Contains(t, first.Reason, "FAIL format (gofmt)\nf.go\n")
+	require.Contains(t, first.Reason, "Full output in ")
+	require.NotContains(t, first.Reason, "PASS")
+	require.NotContains(t, first.Reason, "S20")
+	require.Empty(t, again.Decision)
+	require.Contains(t, again.SystemMessage, "go-gates still fails")
+	require.Contains(t, again.SystemMessage, "FAIL format (gofmt)\nf.go\n")
+	require.Equal(t, "block", otherSession.Decision)
+	require.Equal(t, before, snapshot(t, root))
+}
+
+func TestHook_ShouldReleaseTheAgentAfterThreeBlocksInARow(t *testing.T) {
+	root := brokenRepo(t)
+	h := newHarness(t, writeRepoConfig(t, widgetsConfig, hookSection))
+	stopWith := func(source string) hookAnswer {
+		writeFile(t, filepath.Join(root, "f.go"), source)
+		return h.stop(t, stopEvent("s1", root))
+	}
+
+	for i := range 3 {
+		require.Equal(t, "block", stopWith(fmt.Sprintf("package x\n\nfunc  F%d( ) {}\n", i)).Decision)
+	}
+	released := stopWith("package x\n\nfunc  F3( ) {}\n")
+	require.Empty(t, released.Decision)
+	require.Contains(t, released.SystemMessage, "go-gates still fails")
+
+	require.Empty(t, stopWith("package x\n\nfunc F() {}\n"))
+	require.Equal(t, "block", stopWith("package x\n\nfunc  F4( ) {}\n").Decision)
+}
+
+func TestHook_ShouldNotRunAgainOnATreeThatPassed(t *testing.T) {
+	root := repoWithOrigin(t, widgetsOrigin)
+	runs := filepath.Join(t.TempDir(), "runs")
+	section := func(comment string) string {
+		return hookSection + "CI checks:\n- echo run >> " + runs + " # " + comment + "\n"
+	}
+	cfg := writeRepoConfig(t, widgetsConfig, section("first"))
+	h := newHarness(t, cfg)
+	countAfterStop := func(session string) int {
+		require.Empty(t, h.stop(t, stopEvent(session, root)))
+		text, err := os.ReadFile(runs)
+		require.NoError(t, err)
+		return strings.Count(string(text), "run\n")
+	}
+
+	require.Equal(t, 1, countAfterStop("s1"))
+	require.Equal(t, 1, countAfterStop("s2"))
+	writeFile(t, filepath.Join(root, "f.go"), "package x\n\nfunc G() {}\n")
+	require.Equal(t, 2, countAfterStop("s1"))
+	writeFile(t, cfg.path, section("second"))
+	require.Equal(t, 3, countAfterStop("s1"))
+}
+
+func TestHook_ShouldCheckWhatTheAgentCommitted(t *testing.T) {
+	tests := []struct {
+		name  string
+		start []string
+	}{
+		{
+			name:  "should block when the commit is on a topic branch",
+			start: []string{"switch", "-q", "-c", "topic"},
+		},
+		{
+			name:  "should block when the commit is on the default branch and was not pushed",
+			start: []string{"update-ref", "refs/remotes/origin/main", "HEAD"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := brokenRepo(t)
+			git(t, root, tt.start...)
+			git(t, root, "add", "-A")
+			git(t, root, "commit", "-q", "-m", "change")
+			h := newHarness(t, writeRepoConfig(t, widgetsConfig, hookSection))
+
+			got := h.stop(t, stopEvent("s1", root))
+
+			require.Equal(t, "block", got.Decision)
+			require.Contains(t, got.Reason, "f.go")
+		})
+	}
+}
+
+func TestHook_ShouldRunAgainWhenTheDefaultBranchMoves(t *testing.T) {
+	root := brokenRepo(t)
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "change")
+	git(t, root, "switch", "-q", "-c", "topic")
+	writeFile(t, filepath.Join(root, "g.go"), "package x\n\nfunc G() {}\n")
+	h := newHarness(t, writeRepoConfig(t, widgetsConfig, hookSection))
+	require.Empty(t, h.stop(t, stopEvent("s1", root)))
+
+	git(t, root, "branch", "-f", "main", "HEAD~1")
+
+	require.Equal(t, "block", h.stop(t, stopEvent("s1", root)).Decision)
+}
+
+func TestHook_ShouldSayWhenItCouldNotCheck(t *testing.T) {
+	tests := []struct {
+		name    string
+		section string
+		args    []string
+		wantOut string
+	}{
+		{
+			name:    "should say so when golangci-lint is missing",
+			section: "## Go\n",
+			wantOut: "golangci-lint is not installed",
+		},
+		{
+			name:    "should say so when the command of a check is missing",
+			section: hookSection + "CI checks:\n- no-such-command-here\n",
+			wantOut: "no-such-command-here",
+		},
+		{
+			name:    "should say so when the config is broken",
+			section: hookSection + "Domain: loan\n",
+			wantOut: `unknown label "Domain:"`,
+		},
+		{
+			name:    "should say so when the flags are wrong",
+			section: hookSection,
+			args:    []string{"--nope"},
+			wantOut: "flag provided but not defined",
+		},
+		{
+			name:    "should say so when its time runs out",
+			section: hookSection + "CI checks:\n- sleep 30\n",
+			args:    []string{"--timeout", "3s"},
+			wantOut: "the time limit of the hook ran out",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t, writeRepoConfig(t, widgetsConfig, tt.section))
+
+			got := h.stop(t, stopEvent("s1", repoWithOrigin(t, widgetsOrigin)), tt.args...)
+
+			require.Empty(t, got.Decision)
+			require.Contains(t, got.SystemMessage, "go-gates verified nothing")
+			require.Contains(t, got.SystemMessage, tt.wantOut)
+		})
+	}
+}
+
+func TestHook_ShouldUseTheWorkingDirectoryWhenStdinIsUnusable(t *testing.T) {
+	for _, stdin := range []string{"", "not json", `{"cwd":"/no/such/directory"}`} {
+		t.Run("should block when stdin is "+stdin, func(t *testing.T) {
+			h := newHarness(t, writeRepoConfig(t, widgetsConfig, hookSection))
+			h.dir = brokenRepo(t)
+
+			require.Equal(t, "block", h.stop(t, stdin).Decision)
+			require.Contains(t, h.stop(t, stdin).SystemMessage, "go-gates still fails")
+		})
+	}
+}
+
+func TestHook_ShouldAnswerEachSessionWhenTheyStopAtOnce(t *testing.T) {
+	root := brokenRepo(t)
+	h := newHarness(t, writeRepoConfig(t, widgetsConfig, hookSection))
+	var outs [4][]byte
+	var errs [4]error
+	var wg sync.WaitGroup
+	for i := range outs {
+		cmd := h.command(t, stopEvent(fmt.Sprintf("s%d", i), root))
+		wg.Go(func() {
+			outs[i], errs[i] = cmd.Output()
+		})
+	}
+	wg.Wait()
+
+	for i, out := range outs {
+		require.NoError(t, errs[i])
+		require.Equal(t, "block", decodeAnswer(t, out).Decision)
+	}
+}
+
+func newHarness(t *testing.T, cfg configFile) harness {
+	t.Helper()
+	home := t.TempDir()
+	return harness{
+		dir: t.TempDir(),
+		env: slices.Concat(withoutGolangci(t), userConfigDir(cfg.dir), []string{
+			"HOME=" + home,
+			"XDG_CACHE_HOME=" + filepath.Join(home, "cache"),
+			"GOCACHE=" + goEnv(t, "GOCACHE"),
+			"GOMODCACHE=" + goEnv(t, "GOMODCACHE"),
+			nestedEnv + "=",
+		}),
+	}
+}
+
+func (h harness) command(t *testing.T, stdin string, args ...string) *exec.Cmd {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), binary, slices.Concat([]string{"hook"}, args)...)
+	cmd.Dir = h.dir
+	cmd.Env = slices.Concat(os.Environ(), gitIsolation(), h.env)
+	cmd.Stdin = strings.NewReader(stdin)
+	return cmd
+}
+
+func (h harness) stop(t *testing.T, stdin string, args ...string) hookAnswer {
+	t.Helper()
+	out, err := h.command(t, stdin, args...).Output()
+	require.NoError(t, err)
+	return decodeAnswer(t, out)
+}
+
+func decodeAnswer(t *testing.T, out []byte) hookAnswer {
+	t.Helper()
+	var got hookAnswer
+	if len(out) > 0 {
+		require.NoError(t, json.Unmarshal(out, &got), string(out))
+	}
+	return got
+}
+
+func stopEvent(session, cwd string) string {
+	return fmt.Sprintf(`{"session_id":%q,"cwd":%q,"stop_hook_active":false,"hook_event_name":"Stop"}`, session, cwd)
+}
+
+func brokenRepo(t *testing.T) string {
+	t.Helper()
+	root := repoWithOrigin(t, widgetsOrigin)
+	writeFile(t, filepath.Join(root, "f.go"), "package x\n\nfunc  F( ) {}\n")
+	return root
+}
+
+// withoutGolangci leaves on PATH only the tools the gates need, since golangci-lint may share a directory with go.
+func withoutGolangci(t *testing.T) []string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, name := range []string{"go", "gofmt", "git", "bash"} {
+		path, err := exec.LookPath(name)
+		require.NoError(t, err)
+		require.NoError(t, os.Symlink(path, filepath.Join(dir, name)))
+	}
+	return []string{"PATH=" + strings.Join([]string{dir, "/usr/bin", "/bin"}, string(os.PathListSeparator))}
 }
 
 func check(t *testing.T, in invocation) (string, int) {

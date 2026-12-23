@@ -1,0 +1,32 @@
+Usage: go-gates hook [--timeout DURATION]
+
+Answers a coding agent's harness, which runs it each time the agent is about to stop. It runs the
+gates of go-gates check on the Go change since the default branch, committed or not, and always
+exits 0. The answer is at most one JSON object on stdout.
+
+The default branch is origin/HEAD, else origin/main, origin/master, main or master, the first that
+exists. Without any, the change is what differs from HEAD.
+
+  --timeout DURATION   give up after this long (default: 5m). Keep it below the harness's own limit.
+
+It reads a JSON object from stdin. Every field is optional and other fields are ignored:
+  cwd                where the agent works (default: the working directory). The module is the
+                     nearest directory up from it that holds a go.mod.
+  session_id         counts the blocks of each session apart
+  stop_hook_active   without a session_id, false starts a new count
+
+Answers:
+  nothing                                    the gates passed, or there was nothing to do
+  {"decision":"block","reason":"..."}        a gate failed. The reason lists what to fix.
+  {"systemMessage":"..."}                    the gates still fail and the agent is let go, or nothing
+                                             could be verified. The text says which.
+
+The agent is let go when it stops again with the same files, or after 3 blocks in a row in the
+session. A pass ends the row.
+
+There is nothing to do when no go.mod is found, when no Go file, go.mod or go.sum differs from the
+default branch, or when the repo config of the repository has no "## Go" section (see go-gates check -h). That
+section is the opt-in.
+
+What passed is not run again. The memory is in go-gates/hook under the user's cache directory, keyed
+by the files, the go-gates binary and the configs outside the project, and is dropped after 30 days.

@@ -1,6 +1,6 @@
 # arch, ide and the small commands
 
-Run `go-gates <command> -h` for the usage of a command. `check`, `arch`, `ide`, `golangci-config` and `version` accept it and exit 0. See [check](check.md) for the main command.
+Run `go-gates <command> -h` for the usage of a command. `check`, `hook`, `arch`, `ide`, `golangci-config` and `version` accept it and exit 0. See [check](check.md) for the main command and [hook](hook.md) for the one an agent harness runs.
 
 ## arch
 
