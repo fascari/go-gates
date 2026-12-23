@@ -6,7 +6,9 @@
 #   SA and S1 check.
 # - grouper is dropped and decorder's declaration-count checks are off. go-style says to skip
 #   the block for a one-off declaration and to keep dec-num-check off, and grouper's
-#   require-grouping demands the opposite.
+#   require-grouping demands the opposite. decorder's order check is off too, because types before
+#   functions separates a type from its methods, which go-design keeps together.
+# - revive's flag-parameter is on, since go-style asks for two functions instead of a flag.
 # - line-length-limit appeared twice, once at 130 and once disabled, and the later entry won.
 #   It is now one disabled entry: Effective Go says Go has no line length limit and the Google
 #   and Uber guides set none for code, so gofmt and review decide.
@@ -44,6 +46,7 @@ linters:
         - gochecknoglobals
         - gochecknoinits
         - gosec
+        - nilerr
         - predeclared
         - testifylint
         - thelper
@@ -53,26 +56,28 @@ linters:
         - modernize
         - noctx
         - usetesting
+        # A nolint must name its linter and say why, and rows must be closed and their error read.
+        - nolintlint
+        - rowserrcheck
+        - sqlclosecheck
     settings:
         forbidigo:
             forbid:
                 - pattern: ^time\.Sleep$
                   msg: time.Sleep in a unit test; use a signal or an injected clock
+        nolintlint:
+            require-explanation: true
+            require-specific: true
         usetesting:
             context-background: true
             context-todo: true
         decorder:
-            dec-order:
-                - const
-                - var
-                - type
-                - func
             ignore-underscore-vars: false
             disable-dec-num-check: true
             disable-type-dec-num-check: true
             disable-const-dec-num-check: true
             disable-var-dec-num-check: true
-            disable-dec-order-check: false
+            disable-dec-order-check: true
             disable-init-func-first-check: false
         revive:
             severity: error
@@ -118,7 +123,9 @@ linters:
                 - name: comment-spacings
                   disabled: true
                 - name: flag-parameter
-                  disabled: true
+                  disabled: false
+                  exclude:
+                      - '**/*_test.go'
                 - name: get-return
                   disabled: true
                 - name: package-comments
@@ -135,6 +142,10 @@ linters:
                   disabled: false
                   exclude:
                       - '**/*_test.go'
+                - name: receiver-naming
+                  arguments:
+                      - max-length: 2
+                  disabled: false
                 - name: nested-structs
                   disabled: true
                 - name: filename-format
@@ -151,6 +162,8 @@ linters:
                   - gochecknoglobals
                   - gosec
                   - goconst
+                  - rowserrcheck
+                  - sqlclosecheck
         paths:
             - mocks
             - third_party$
