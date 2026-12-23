@@ -127,3 +127,20 @@ func TestRepo_OriginName_ShouldReportNothingWithoutAnOrigin(t *testing.T) {
 		})
 	}
 }
+
+func TestRepo_DefaultBranch_ShouldPreferTheRemoteOne(t *testing.T) {
+	repo := newRepo(t)
+	runGit(t, repo.dir, "branch", "-m", "topic")
+	_, found := repo.DefaultBranch(t.Context())
+	require.False(t, found)
+
+	runGit(t, repo.dir, "branch", "main")
+	local, found := repo.DefaultBranch(t.Context())
+	require.True(t, found)
+	require.Equal(t, "main", local)
+
+	runGit(t, repo.dir, "update-ref", "refs/remotes/origin/main", head)
+	remote, found := repo.DefaultBranch(t.Context())
+	require.True(t, found)
+	require.Equal(t, "origin/main", remote)
+}

@@ -246,3 +246,27 @@ func TestRepo_LastCommitDate_ShouldReportTheLastCommitDateOfAFile(t *testing.T) 
 		})
 	}
 }
+
+func TestRepo_ChangedFiles_ShouldListARemovedFile(t *testing.T) {
+	repo := newRepo(t)
+	require.NoError(t, os.Remove(filepath.Join(repo.dir, committedFile)))
+
+	got, err := repo.ChangedFiles(t.Context(), "")
+
+	require.NoError(t, err)
+	require.Equal(t, []string{committedFile}, got)
+}
+
+func TestRepo_FileAt_ShouldReadTheCommittedText(t *testing.T) {
+	repo := newRepo(t)
+	write(t, filepath.Join(repo.dir, committedFile), "package x\n")
+
+	text, found, err := repo.FileAt(t.Context(), head, committedFile)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, "package x\n\nvar a = 1\n", text)
+
+	_, found, err = repo.FileAt(t.Context(), head, "missing.go")
+	require.NoError(t, err)
+	require.False(t, found)
+}

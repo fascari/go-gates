@@ -5,11 +5,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+)
+
+const (
+	head = "HEAD"
 )
 
 var (
@@ -42,7 +47,7 @@ func (r Repo) RequireHistory(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("locating the git work tree: %w", err)
 	}
-	_, err = r.git(ctx, "rev-parse", "--verify", "--quiet", "HEAD")
+	_, err = r.git(ctx, "rev-parse", "--verify", "--quiet", head)
 	if exitedWith(err, 1) {
 		return ErrNoCommits
 	}
@@ -60,7 +65,7 @@ func (r Repo) CheckBase(ctx context.Context, base string) error {
 	if err != nil {
 		return fmt.Errorf("checking %s: %w", base, err)
 	}
-	_, err = r.git(ctx, "merge-base", base, "HEAD")
+	_, err = r.git(ctx, "merge-base", base, head)
 	if exitedWith(err, 1) {
 		return fmt.Errorf("%s shares no history with HEAD", base)
 	}
@@ -75,13 +80,14 @@ func exitedWith(err error, code int) bool {
 	return ok && exitErr.ExitCode() == code
 }
 
+// ChangedFiles names removed files too, so a caller that reads them checks that they exist.
 func (r Repo) ChangedFiles(ctx context.Context, base string) ([]string, error) {
-	against := []string{"HEAD"}
+	against := []string{head}
 	if base != "" {
 		against = []string{"--merge-base", base}
 	}
 	args := slices.Concat(
-		[]string{"diff", "--relative", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--diff-filter=AMR"},
+		[]string{"diff", "--relative", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--diff-filter=ADMRT"},
 		against,
 	)
 	tracked, err := r.git(ctx, args...)
@@ -104,15 +110,15 @@ func (r Repo) ChangedFiles(ctx context.Context, base string) ([]string, error) {
 }
 
 func (r Repo) AddedLines(ctx context.Context, base, file string) (Lines, error) {
-	mergeBase, err := r.git(ctx, "merge-base", base, "HEAD")
+	mergeBase, err := r.MergeBase(ctx, base)
 	if err != nil {
-		return Lines{}, fmt.Errorf("finding the merge base of %s: %w", base, err)
+		return Lines{}, err
 	}
 	tracked, err := r.listed(ctx, "ls-files", "--", file)
 	if err != nil {
 		return Lines{}, err
 	}
-	known, err := r.listed(ctx, "ls-tree", "--name-only", strings.TrimSpace(mergeBase), "--", file)
+	known, err := r.listed(ctx, "ls-tree", "--name-only", mergeBase, "--", file)
 	if err != nil {
 		return Lines{}, err
 	}
@@ -125,6 +131,27 @@ func (r Repo) AddedLines(ctx context.Context, base, file string) (Lines, error) 
 		return Lines{}, fmt.Errorf("diffing %s: %w", file, err)
 	}
 	return parseHunks(diff), nil
+}
+
+func (r Repo) MergeBase(ctx context.Context, base string) (string, error) {
+	out, err := r.git(ctx, "merge-base", base, head)
+	if err != nil {
+		return "", fmt.Errorf("finding the merge base of %s: %w", base, err)
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// FileAt returns false when the commit does not hold the file.
+func (r Repo) FileAt(ctx context.Context, commit, file string) (string, bool, error) {
+	known, err := r.listed(ctx, "ls-tree", "--name-only", commit, "--", file)
+	if err != nil || !known {
+		return "", false, err
+	}
+	text, err := r.git(ctx, "show", "--no-textconv", commit+":./"+file)
+	if err != nil {
+		return "", false, fmt.Errorf("reading %s at %s: %w", file, commit, err)
+	}
+	return text, true, nil
 }
 
 func (r Repo) LastCommitDate(ctx context.Context, path string) (string, error) {
@@ -164,6 +191,8 @@ func (r Repo) git(ctx context.Context, args ...string) (string, error) {
 	//nolint:gosec // G204: the arguments are built by this package from a ref and a path
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = r.dir
+	// git diff may rewrite .git/index to refresh it, and go-gates never writes to the project.
+	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
