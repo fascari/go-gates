@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -35,7 +34,8 @@ func (c *checker) resolve(name string) string {
 
 func (c *checker) capture(ctx context.Context, name string, args ...string) (string, error) {
 	out, err := c.command(ctx, name, args...).CombinedOutput()
-	return strings.TrimRight(string(out), "\n"), err
+	text := strings.TrimRight(string(out), "\n")
+	return text, explainMissing(name, text, err)
 }
 
 // -mod=mod would let go commands rewrite the analyzed project's go.mod and go.sum.
@@ -53,8 +53,6 @@ func childEnv(environ []string, goflags string) []string {
 }
 
 func (c *checker) prepareEnv(ctx context.Context) {
-	exe, _ := os.Executable()
-	c.env = beforeToolchainSwitch(os.Environ(), exe)
 	c.env = append(childEnv(c.env, c.effectiveGoFlags(ctx)), nestedEnv+"="+nestedOn)
 }
 
@@ -107,7 +105,7 @@ func exited(err error) bool {
 }
 
 func withError(output string, err error) string {
-	if output == "" {
+	if _, isMissing := errors.AsType[missingToolError](err); isMissing || output == "" {
 		return err.Error()
 	}
 	return output

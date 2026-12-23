@@ -17,12 +17,14 @@ Every field is optional, other fields are ignored, and an empty or malformed std
 | Answer | When |
 |---|---|
 | nothing | the checks passed, or there was nothing to do |
-| `{"decision":"block","reason":"..."}` | a check failed. The reason lists what to fix, at most 20 lines for each check and 60 in all, how many lines were left out, and the log. Style findings on code that was there before the change are never sent |
+| `{"decision":"block","reason":"..."}` | a check failed. The reason lists what to fix, at most 20 lines for each check and 60 in all, how many lines were left out, and the log. A check that could not run, such as lint without `golangci-lint`, is always named there in a `NOT RUN` line. Style findings on code that was there before the change are never sent |
 | `{"systemMessage":"go-gates passed..."}` | only lint findings of the user's config or the bundled one are left. See [lint the project does not enforce](#lint-the-project-does-not-enforce) |
 | `{"systemMessage":"go-gates still fails..."}` | the agent stopped again with the same files after a block, or was already blocked 3 times in a row in the session. A pass ends the row |
 | `{"systemMessage":"go-gates verified nothing..."}` | nothing failed, but something could not be checked: a missing tool, a broken config, a wrong flag, an internal error or the time limit |
 
 There is nothing to do when no `go.mod` is found, when nothing that `check` counts as a change differs from the default branch, or when the [repo config](check.md#the-repo-config) of the repository has no `## Go` section. That section is the opt-in, so the hook can be registered once for every project.
+
+The harness may start the hook with a short `PATH`. go-gates adds the usual directories of mise, asdf, `go install` and Homebrew to the end of it, as `check` does. See [where it looks for tools](check.md#where-it-looks-for-tools).
 
 `--timeout` sets the time limit, 5 minutes by default. Keep it below the limit of the harness, which would end the hook with no answer.
 

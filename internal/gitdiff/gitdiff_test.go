@@ -58,7 +58,7 @@ func TestParseHunks_ShouldListTheLinesEachHunkAdds(t *testing.T) {
 func newRepo(t *testing.T) Repo {
 	t.Helper()
 	dir := t.TempDir()
-	repo := Open(dir)
+	repo := Open(dir, "git")
 	runGit(t, dir, "init", "-q", "-b", "main")
 	write(t, filepath.Join(dir, committedFile), "package x\n\nvar a = 1\n")
 	write(t, filepath.Join(dir, "notes.txt"), "x\n")
@@ -118,7 +118,7 @@ func TestRepo_ChangedFiles_ShouldUseRelativePaths(t *testing.T) {
 	write(t, filepath.Join(repo.dir, "svc/a.go"), "package x\n")
 	runGit(t, repo.dir, "add", "-A")
 
-	got, err := Open(filepath.Join(repo.dir, "svc")).ChangedFiles(t.Context(), "")
+	got, err := Open(filepath.Join(repo.dir, "svc"), "git").ChangedFiles(t.Context(), "")
 
 	require.NoError(t, err)
 	require.Equal(t, []string{committedFile}, got)
@@ -148,7 +148,7 @@ func TestRepo_CheckBase_ShouldExplainWhyABaseIsRejected(t *testing.T) {
 		},
 		{
 			name:    "should keep the git failure when the directory is not a repository",
-			repo:    Open(t.TempDir()),
+			repo:    Open(t.TempDir(), "git"),
 			base:    "main",
 			wantErr: "checking main: ",
 		},

@@ -29,7 +29,6 @@ type (
 		SystemMessage string `json:"systemMessage"`
 	}
 
-	// harness keeps the cache of the hook between the stops of an agent.
 	harness struct {
 		root string
 		env  []string
@@ -187,6 +186,18 @@ func TestHook_ShouldNotSendTheViolationsOfOldCode(t *testing.T) {
 	require.NotContains(t, got.Reason, "S22")
 }
 
+func TestHook_ShouldNameTheLintThatDidNotRunNextToAFailure(t *testing.T) {
+	t.Parallel()
+	clitest.SkipWithSystemGolangci(t)
+	h := newHarness(t, clitest.Changed(t, "unformatted"), "nowaiver.md")
+
+	got := h.stop(t, "s1")
+
+	require.Equal(t, decisionBlock, got.Decision)
+	require.Contains(t, got.Reason, "FAIL format (gofmt)\nloan.go\n")
+	require.Contains(t, got.Reason, "\nNOT RUN lint (golangci-lint): golangci-lint was not found on PATH")
+}
+
 func TestHook_ShouldSayWhenItCouldNotCheck(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -197,7 +208,7 @@ func TestHook_ShouldSayWhenItCouldNotCheck(t *testing.T) {
 		{
 			name:    "should say so when golangci-lint is missing",
 			config:  "nowaiver.md",
-			wantOut: "golangci-lint is not installed",
+			wantOut: "golangci-lint was not found on PATH or in the mise shims",
 		},
 		{
 			name:    "should say so when the command of a check is missing",
@@ -219,6 +230,9 @@ func TestHook_ShouldSayWhenItCouldNotCheck(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			if tt.config == "nowaiver.md" {
+				clitest.SkipWithSystemGolangci(t)
+			}
 			h := newHarness(t, clitest.Changed(t, "formatted"), tt.config)
 
 			got := h.stop(t, "s1", tt.args...)
@@ -232,17 +246,9 @@ func TestHook_ShouldSayWhenItCouldNotCheck(t *testing.T) {
 
 func newHarness(t *testing.T, project clitest.Project, config string) harness {
 	t.Helper()
-	home := t.TempDir()
 	return harness{
 		root: project.Root,
-		env: []string{
-			clitest.WithoutGolangci(t),
-			clitest.RecordedConfig(t, config),
-			"HOME=" + home,
-			"XDG_CACHE_HOME=" + filepath.Join(home, "cache"),
-			"GOCACHE=" + clitest.GoEnv(t, "GOCACHE"),
-			"GOMODCACHE=" + clitest.GoEnv(t, "GOMODCACHE"),
-		},
+		env:  append(clitest.WithoutGolangci(t), clitest.RecordedConfig(t, config)),
 	}
 }
 
@@ -270,12 +276,11 @@ func (h harness) stop(t *testing.T, session string, args ...string) answer {
 	return got
 }
 
-// edit changes the tree and keeps its verdict, since gofmt accepts a comment at the end of a file.
 func (h harness) edit(t *testing.T) {
 	t.Helper()
 	file, err := os.OpenFile(filepath.Join(h.root, "loan.go"), os.O_APPEND|os.O_WRONLY, 0)
 	require.NoError(t, err)
-	_, err = file.WriteString("\n// Edited.\n")
+	_, err = file.WriteString("\n// TODO: edited.\n")
 	require.NoError(t, err)
 	require.NoError(t, file.Close())
 }

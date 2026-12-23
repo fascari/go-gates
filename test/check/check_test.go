@@ -168,6 +168,10 @@ func TestCheck_ShouldFailOnlyOnTheStyleViolationsTheChangeMakes(t *testing.T) {
 				"S31 internal/app/loan/loan.go:55",
 				"S33 internal/app/loan/loan.go:62",
 				"S36 internal/app/loan/loan.go:48",
+				"S45 internal/app/loan/fee.go:10",
+				"S45 internal/app/loan/fee.go:14",
+				"S46 internal/app/loan/fee.go:5",
+				"S47 internal/app/loan/fee_test.go:5",
 			},
 		},
 		{
@@ -187,7 +191,12 @@ func TestCheck_ShouldFailOnlyOnTheStyleViolationsTheChangeMakes(t *testing.T) {
 				"S32 internal/app/loan/loan_test.go:11",
 				"S33 internal/app/loan/loan.go:52",
 				"S36 internal/app/loan/loan.go:45",
+				"S45 internal/app/loan/desk.go:13",
+				"S45 internal/app/loan/desk.go:3",
+				"S46 internal/app/loan/desk.go:6",
+				"S47 internal/app/loan/desk_test.go:6",
 			},
+			wantOld: []string{"S45 internal/app/loan/desk.go:12"},
 		},
 		{
 			name:     "should fail on the name of a renamed file and warn about the code it kept",
@@ -254,15 +263,37 @@ func TestCheck_ShouldLintOnlyWhatTheChangeAdds(t *testing.T) {
 
 func TestCheck_ShouldFailWhenItCannotLint(t *testing.T) {
 	t.Parallel()
+	clitest.SkipWithSystemGolangci(t)
 	project := clitest.Copy(t, "clean")
 
 	command := checkCommand(project, flagAll, flagNoTest)
-	command.Env = []string{clitest.WithoutGolangci(t)}
+	command.Env = clitest.WithoutGolangci(t)
 
 	got := clitest.Run(t, command)
 
 	require.Equal(t, 1, got.Exit, got.Stdout)
-	require.Contains(t, got.Stdout, "golangci-lint is not installed")
+	require.Contains(t, got.Stdout, "golangci-lint was not found on PATH or in the mise shims")
+}
+
+func TestCheck_ShouldFindAToolThatOnlyTheMiseShimsHold(t *testing.T) {
+	t.Parallel()
+	project := clitest.Copy(t, "clean")
+	data := t.TempDir()
+	shims := filepath.Join(data, "shims")
+	require.NoError(t, os.Mkdir(shims, 0o750))
+	succeeds, err := exec.LookPath("true")
+	require.NoError(t, err)
+	require.NoError(t, os.Symlink(succeeds, filepath.Join(shims, "golangci-lint")))
+	require.NoError(t, os.Symlink(succeeds, filepath.Join(shims, "only-in-shims")))
+
+	command := checkCommand(project, flagAll, flagNoTest, "--repo-lint", "only-in-shims")
+	command.Env = append(clitest.WithoutGolangci(t), "MISE_DATA_DIR="+data)
+
+	got := clitest.Run(t, command)
+
+	require.Equal(t, 0, got.Exit, got.Stdout)
+	require.Contains(t, got.Stdout, "PASS     project check: only-in-shims")
+	require.Contains(t, got.Stdout, "PASS     lint (golangci-lint, project config)")
 }
 
 func TestCheck_ShouldFailWhenTheToolchainIsMissing(t *testing.T) {
@@ -307,12 +338,13 @@ func TestCheck_ShouldRunIntegrationTestsOnlyWithTheFlag(t *testing.T) {
 
 func TestCheck_ShouldRunWhatTheRepoConfigRecords(t *testing.T) {
 	t.Parallel()
+	clitest.SkipWithSystemGolangci(t)
 	project := clitest.Changed(t, "unchanged")
 	project.Overlay(t, "newfile")
 	config := clitest.RecordedConfig(t, "recorded.md")
 
 	command := checkCommand(project, flagNoTest)
-	command.Env = []string{config, clitest.WithoutGolangci(t)}
+	command.Env = append(clitest.WithoutGolangci(t), config)
 
 	got := clitest.Run(t, command)
 
@@ -325,7 +357,7 @@ func TestCheck_ShouldRunWhatTheRepoConfigRecords(t *testing.T) {
 		"PASS     project check: echo first-check",
 		"FAIL     project check: echo broken; exit 3",
 		"NOT RUN  CI check: image build (runs only in CI)",
-		"SKIPPED  lint (golangci-lint is not installed, waived by the project)",
+		"SKIPPED  lint (golangci-lint was not found, waived by the project)",
 		"PASS     style rules (0 hard, 0 warn, 1 file(s) checked)",
 		"SKIPPED  tests (--no-test)",
 	}, slices.Delete(lines, 5, 6))
@@ -411,7 +443,6 @@ func checkCommand(project clitest.Project, args ...string) clitest.Command {
 	}
 }
 
-// gateLines leaves out how long each gate took.
 func gateLines(out string) []string {
 	lines := gateLine.FindAllString(out, -1)
 	for i, line := range lines {
@@ -436,7 +467,6 @@ func matches(pattern *regexp.Regexp, out string) []string {
 	return found
 }
 
-// A killed process whose parent died stays a zombie until init reaps it, and it no longer runs.
 func isRunning(t *testing.T, pidFile string) bool {
 	t.Helper()
 	content, err := os.ReadFile(pidFile)

@@ -115,7 +115,7 @@ func TestRepo_OriginName_ShouldReportNothingWithoutAnOrigin(t *testing.T) {
 		},
 		{
 			name: "should report nothing when the directory is not a repository",
-			repo: Open(t.TempDir()),
+			repo: Open(t.TempDir(), "git"),
 		},
 	}
 	for _, tt := range tests {

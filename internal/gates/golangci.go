@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,11 +19,10 @@ const (
 
 type (
 	golangciConfig struct {
-		args  []string
-		label string
-		dir   string
-		help  string
-		// isProject is false for a config that the CI of the project does not know.
+		args      []string
+		label     string
+		dir       string
+		help      string
 		isProject bool
 	}
 )
@@ -40,10 +38,12 @@ func (g golangciConfig) close() {
 }
 
 func (c *checker) golangciGate(ctx context.Context) {
-	if _, err := exec.LookPath(c.resolve("golangci-lint")); err != nil {
-		c.missingGolangci()
+	program, err := c.findGolangci(ctx)
+	if err != nil {
+		c.missingGolangci(err)
 		return
 	}
+	c.golangci = program
 	if len(c.pkgs) == 0 {
 		c.rep.skip("lint (the change leaves no Go file to read)")
 		return
@@ -56,7 +56,7 @@ func (c *checker) golangciGate(ctx context.Context) {
 	defer cfg.close()
 	cfg.help = c.runHelp(ctx)
 	title := "lint (golangci-lint, " + cfg.label + ")"
-	out, err := c.capture(ctx, "golangci-lint", c.golangciArgs(cfg)...)
+	out, err := c.capture(ctx, c.golangci, c.golangciArgs(cfg)...)
 	out = strings.ReplaceAll(out, c.root+string(filepath.Separator), "")
 	switch {
 	case err == nil:
@@ -72,21 +72,18 @@ func (c *checker) golangciGate(ctx context.Context) {
 	}
 }
 
-func (c *checker) missingGolangci() {
-	const reason = "golangci-lint is not installed"
+func (c *checker) missingGolangci(cause error) {
 	if c.opts.waive.has(waiveWholeGolangci) {
-		c.rep.skip("lint (" + reason + ", waived by the project)")
+		c.rep.skip("lint (golangci-lint was not found, waived by the project)")
 		return
 	}
-	c.rep.cannotCheck("lint (golangci-lint)", reason+"; install it, or waive golangci-lint")
+	c.rep.cannotCheck("lint (golangci-lint)", cause.Error())
 }
 
 func reportFormats() []string {
 	return []string{"checkstyle", "code-climate", "html", "json", "junit-xml", "sarif", "tab", "teamcity"}
 }
 
-// runFlags lets two runs overlap, and prints each finding once with nothing cut by golangci-lint's own limits.
-// It names the text output, which golangci-lint leaves out once another format has a path.
 func runFlags() []string {
 	return []string{
 		"--allow-parallel-runners",
@@ -126,7 +123,7 @@ func (c *checker) golangciArgs(cfg golangciConfig) []string {
 }
 
 func (c *checker) runHelp(ctx context.Context) string {
-	help, err := c.capture(ctx, "golangci-lint", "run", "--help")
+	help, err := c.capture(ctx, c.golangci, "run", "--help")
 	if err != nil {
 		return ""
 	}
@@ -142,7 +139,7 @@ func (c *checker) modulesMode() string {
 }
 
 func (c *checker) selectGolangci(ctx context.Context) (golangciConfig, error) {
-	out, err := c.capture(ctx, "golangci-lint", "config", "path")
+	out, err := c.capture(ctx, c.golangci, "config", "path")
 	if err == nil {
 		return golangciConfig{
 			label:     "project config",

@@ -8,9 +8,8 @@ import (
 	"strings"
 )
 
-// go run puts the bin directory of the toolchain it runs under first on PATH and sets GOROOT to it,
-// and when go.mod made go switch toolchains that is not the Go the user had. Only a PATH that still has
-// the user's go behind the injected directory can be recovered, so anything else is left as it is.
+// go run puts its own toolchain first on PATH, which may not be the Go of the user after a switch.
+// Only a PATH that still has the go of the user behind it can be recovered, so anything else stays as it is.
 func beforeToolchainSwitch(environ []string, exe string) []string {
 	dirs := filepath.SplitList(envValue(environ, "PATH"))
 	if !startedByGoRun(exe) || len(dirs) < 2 {

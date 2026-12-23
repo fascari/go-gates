@@ -56,6 +56,7 @@ type (
 		configText string
 		adopted    bool
 		began      time.Time
+		golangci   string
 	}
 )
 
@@ -143,7 +144,9 @@ func (c *checker) openRoot() error {
 		return fmt.Errorf("cannot use --root %s: %w", c.opts.root, err)
 	}
 	c.root = root
-	c.repo = gitdiff.Open(root)
+	exe, _ := os.Executable()
+	c.env = withToolDirs(beforeToolchainSwitch(os.Environ(), exe), systemToolDirs())
+	c.repo = gitdiff.Open(root, c.resolve("git"))
 	return c.requireModule()
 }
 
@@ -277,7 +280,7 @@ func (c *checker) formatGate(ctx context.Context) {
 		cmd.Stderr = &stderr
 		err := cmd.Run()
 		if err != nil && !exited(err) {
-			c.rep.cannotCheck(title, err.Error())
+			c.rep.cannotCheck(title, explainMissing("gofmt", "", err).Error())
 			return
 		}
 		output = append(output, stdout.String()+stderr.String())

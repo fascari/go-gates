@@ -19,9 +19,9 @@ func TestChildEnv_ShouldKeepProjectFilesReadOnly(t *testing.T) {
 	}{
 		{
 			name:    "should select readonly when GOFLAGS selects mod mode",
-			environ: []string{"PATH=/bin", "GOFLAGS=-mod=mod"},
+			environ: []string{shortPath, "GOFLAGS=-mod=mod"},
 			goflags: "-mod=mod",
-			want:    []string{"PATH=/bin", readonlyGoflags},
+			want:    []string{shortPath, readonlyGoflags},
 		},
 		{
 			name:    "should select readonly when only the go env file selects mod mode",

@@ -34,7 +34,6 @@ type (
 	}
 )
 
-// Main builds go-gates once for the tests of a package, and returns the exit code for TestMain.
 func Main(m *testing.M) int {
 	dir, err := os.MkdirTemp("", "clitest.*")
 	if err != nil {
@@ -70,7 +69,6 @@ func Run(t *testing.T, in Command) Result {
 	}
 }
 
-// Prepare returns the command without starting it, for a test that signals the process.
 func Prepare(t *testing.T, in Command) *exec.Cmd {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), binary, in.Args...)
@@ -79,16 +77,36 @@ func Prepare(t *testing.T, in Command) *exec.Cmd {
 	return cmd
 }
 
-// WithoutGolangci leaves on PATH only the tools the gates need, since golangci-lint may share a directory with go.
-func WithoutGolangci(t *testing.T) string {
+func WithoutGolangci(t *testing.T) []string {
 	t.Helper()
 	dir := t.TempDir()
+	home := t.TempDir()
 	for _, name := range []string{"go", "gofmt", "git", "bash"} {
 		path, err := exec.LookPath(name)
 		require.NoError(t, err)
 		require.NoError(t, os.Symlink(path, filepath.Join(dir, name)))
 	}
-	return "PATH=" + strings.Join([]string{dir, "/usr/bin", "/bin"}, string(os.PathListSeparator))
+	return []string{
+		"PATH=" + strings.Join([]string{dir, "/usr/bin", "/bin"}, string(os.PathListSeparator)),
+		"HOME=" + home,
+		"XDG_CACHE_HOME=" + filepath.Join(home, "cache"),
+		"XDG_DATA_HOME=",
+		"MISE_DATA_DIR=",
+		"ASDF_DATA_DIR=",
+		"GOBIN=",
+		"GOPATH=" + filepath.Join(home, "go"),
+		"GOCACHE=" + GoEnv(t, "GOCACHE"),
+		"GOMODCACHE=" + GoEnv(t, "GOMODCACHE"),
+	}
+}
+
+func SkipWithSystemGolangci(t *testing.T) {
+	t.Helper()
+	for _, dir := range []string{"/opt/homebrew/bin", "/usr/local/bin"} {
+		if _, err := exec.LookPath(filepath.Join(dir, "golangci-lint")); err == nil {
+			t.Skipf("go-gates always looks in %s, and golangci-lint is there", dir)
+		}
+	}
 }
 
 func GoEnv(t *testing.T, name string) string {
@@ -98,7 +116,6 @@ func GoEnv(t *testing.T, name string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// isolation hides what the machine or an enclosing go-gates run would change in the result.
 func isolation(t *testing.T) []string {
 	t.Helper()
 	return []string{

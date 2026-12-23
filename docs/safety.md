@@ -29,6 +29,6 @@ The first build needs the network or a warm module cache. If go-gates cannot bui
 ## Requirements in detail
 
 - `git`, to find the files a change touches. It is not needed with `--all`.
-- `go` and `gofmt` on your `PATH`.
+- `go` and `gofmt`, on your `PATH` or in one of the [places go-gates adds to it](check.md#where-it-looks-for-tools).
 - Optional: `golangci-lint`. Without it the lint check fails, unless the project waived `golangci-lint`.
 - Optional: `bash`, only to run `--repo-lint` commands.

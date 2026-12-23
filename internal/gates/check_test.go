@@ -120,7 +120,7 @@ func TestChecker_WarnStaleCISources_ShouldWarnOnlyWhenASourceChangedAfterTheConf
 					ciSources:  stringList{source},
 					configDate: tt.configDate,
 				},
-				repo: gitdiff.Open(dir),
+				repo: gitdiff.Open(dir, "git"),
 				rep:  rep,
 			}
 

@@ -11,13 +11,12 @@ import (
 	"strings"
 )
 
-// Fingerprint identifies HEAD and every uncommitted file of the whole repository, except the ignored ones.
 func (r Repo) Fingerprint(ctx context.Context) (string, error) {
 	top, err := r.git(ctx, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", fmt.Errorf("finding the top of the work tree: %w", err)
 	}
-	whole := Open(strings.TrimSuffix(top, "\n"))
+	whole := Open(strings.TrimSuffix(top, "\n"), r.program)
 	hash := sha256.New()
 	commands := [][]string{
 		{"rev-parse", head},

@@ -19,7 +19,6 @@ type (
 	}
 )
 
-// Copy starts a project from testdata/<fixture> of the package that runs the test.
 func Copy(t *testing.T, fixture string) Project {
 	t.Helper()
 	p := Project{
@@ -29,7 +28,6 @@ func Copy(t *testing.T, fixture string) Project {
 	return p
 }
 
-// Changed commits testdata/<fixture>/before and leaves testdata/<fixture>/after as the uncommitted change.
 func Changed(t *testing.T, fixture string) Project {
 	t.Helper()
 	p := Copy(t, filepath.Join(fixture, "before"))
@@ -40,7 +38,6 @@ func Changed(t *testing.T, fixture string) Project {
 	return p
 }
 
-// RecordedConfig installs testdata/repoconfig/<name> as the config of the origin of Changed.
 func RecordedConfig(t *testing.T, name string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -67,7 +64,6 @@ func (p Project) Git(t *testing.T, args ...string) {
 	require.NoError(t, err, string(out))
 }
 
-// Overlay copies testdata/<fixture> over the project. os.CopyFS refuses to replace a file.
 func (p Project) Overlay(t *testing.T, fixture string) {
 	t.Helper()
 	source := filepath.Join("testdata", fixture)

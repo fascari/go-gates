@@ -17,7 +17,6 @@ import (
 const (
 	head = "HEAD"
 
-	// git prints a rename as its score, the old name and the new one.
 	renameFields = 3
 )
 
@@ -30,21 +29,23 @@ var (
 
 type (
 	Repo struct {
-		dir string
+		dir     string
+		program string
 	}
 
-	// Lines is what a change does to one file. Before is the name the file had, or empty when the file is new.
 	Lines struct {
 		Before string
 
 		added map[int]bool
-		// gaps holds the line before each place that lost lines.
-		gaps map[int]bool
+		gaps  map[int]bool
 	}
 )
 
-func Open(dir string) Repo {
-	return Repo{dir: dir}
+func Open(dir, program string) Repo {
+	return Repo{
+		dir:     dir,
+		program: program,
+	}
 }
 
 func (r Repo) RequireHistory(ctx context.Context) error {
@@ -144,7 +145,6 @@ func (r Repo) AddedLines(ctx context.Context, base, file string) (Lines, error) 
 	return parseHunks(before, diff), nil
 }
 
-// nameBefore returns nothing for a file that the change adds.
 func (r Repo) nameBefore(ctx context.Context, base, file string) (string, error) {
 	out, err := r.git(ctx, "diff", "--relative", "-z", "--name-status", "--find-renames", "--no-ext-diff", "--diff-filter=R",
 		"--merge-base", base)
@@ -160,7 +160,6 @@ func (r Repo) nameBefore(ctx context.Context, base, file string) (string, error)
 	return "", nil
 }
 
-// NamesAt lists the files a directory held at a commit.
 func (r Repo) NamesAt(ctx context.Context, commit, dir string) ([]string, error) {
 	out, err := r.git(ctx, "ls-tree", "-z", "--name-only", commit, "--", strings.TrimSuffix(dir, "/")+"/")
 	if err != nil {
@@ -184,7 +183,6 @@ func (r Repo) MergeBase(ctx context.Context, base string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-// FileAt returns false when the commit does not hold the file.
 func (r Repo) FileAt(ctx context.Context, commit, file string) (string, bool, error) {
 	known, err := r.listed(ctx, "ls-tree", "--name-only", commit, "--", file)
 	if err != nil || !known {
@@ -205,12 +203,10 @@ func (r Repo) LastCommitDate(ctx context.Context, path string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-// Has tells whether the change adds or edits a line.
 func (l Lines) Has(line int) bool {
 	return l.Before == "" || l.added[line]
 }
 
-// Touches tells whether the change adds, edits or removes a line between two lines, both included.
 func (l Lines) Touches(from, to int) bool {
 	for line := from; line <= to; line++ {
 		if l.Has(line) {
@@ -220,7 +216,6 @@ func (l Lines) Touches(from, to int) bool {
 	return l.LosesBetween(from, to)
 }
 
-// LosesBetween tells whether a line that stood between the two is gone or was rewritten.
 func (l Lines) LosesBetween(from, to int) bool {
 	if l.Before == "" {
 		return true
@@ -250,7 +245,6 @@ func parseHunks(before, diff string) Lines {
 		switch {
 		case removed == 0:
 		case count == 0:
-			// With nothing added, git names the line before the hunk.
 			lines.gaps[start] = true
 		default:
 			for i := range count + 1 {
@@ -261,7 +255,6 @@ func parseHunks(before, diff string) Lines {
 	return lines
 }
 
-// A hunk header leaves out a count of one.
 func countIn(field string) int {
 	if field == "" {
 		return 1
@@ -276,10 +269,9 @@ func (r Repo) listed(ctx context.Context, args ...string) (bool, error) {
 }
 
 func (r Repo) git(ctx context.Context, args ...string) (string, error) {
-	//nolint:gosec // G204: the arguments are built by this package from a ref and a path
-	cmd := exec.CommandContext(ctx, "git", args...)
+	//nolint:gosec // G204: runs git, with arguments this package builds from a ref and a path
+	cmd := exec.CommandContext(ctx, r.program, args...)
 	cmd.Dir = r.dir
-	// git diff may rewrite .git/index to refresh it, and go-gates never writes to the project.
 	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
