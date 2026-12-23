@@ -7,7 +7,6 @@ import (
 	"golang.org/x/tools/go/analysis"
 )
 
-// An interface from another package fixes the name and the parameters of the methods that satisfy it.
 func isRequiredMethod(pass *analysis.Pass, fn *ast.FuncDecl) bool {
 	method, ok := pass.TypesInfo.Defs[fn.Name].(*types.Func)
 	if !ok || fn.Recv == nil {

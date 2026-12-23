@@ -9,10 +9,8 @@ import (
 )
 
 type (
-	// change holds what a diff touches besides the Go files that can still be read.
 	change struct {
 		removed []string
-		// widowed holds the tests whose source file is gone, renamed or removed.
 		widowed []string
 		module  bool
 		nested  []string

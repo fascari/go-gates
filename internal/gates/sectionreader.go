@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -39,6 +40,9 @@ func (s *sectionReader) read(line string) {
 		s.mode = listNone
 		s.config.domains = valuesOf(line)
 		s.config.noDomains = labelValue(line) == noneValue
+	case strings.HasPrefix(line, labelDocs):
+		s.mode = listNone
+		s.config.docComments = cmp.Or(labelValue(line), emptyValue)
 	case strings.HasPrefix(line, labelUpdated):
 		s.mode = listNone
 		s.config.configDate = labelValue(line)

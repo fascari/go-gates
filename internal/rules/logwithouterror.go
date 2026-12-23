@@ -37,7 +37,6 @@ func logWithoutError() *analysis.Analyzer {
 	}
 }
 
-// failedError returns the variable that err != nil tests, also when && adds a condition.
 func failedError(pass *analysis.Pass, cond ast.Expr) types.Object {
 	expr, ok := ast.Unparen(cond).(*ast.BinaryExpr)
 	if !ok {
@@ -80,7 +79,6 @@ func reportBlindLogs(pass *analysis.Pass, branch *ast.IfStmt) {
 			if fn != nil && failureLogMethod.MatchString(fn.Name()) && logs(pass, node) && len(errorsIn(pass, node)) == 0 {
 				found := diagnostic(node, codeLogWithoutError,
 					"failure logged without its error; add the error, or the cause is lost")
-				// Another line of the branch may have read the error and gone.
 				pass.Report(causedByRemovalIn(causedBy(found, node, branch.Cond), branch.Body))
 			}
 		default:

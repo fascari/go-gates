@@ -19,7 +19,6 @@ var (
 func (c *checker) lineDirectives(scope map[string]bool) []vetDiagnostic {
 	var found []vetDiagnostic
 	for name := range scope {
-		// Positions here ignore the directives, which is what makes them visible.
 		fset := token.NewFileSet()
 		file, err := parser.ParseFile(fset, filepath.Join(c.root, name), nil, parser.ParseComments|parser.SkipObjectResolution)
 		if err != nil {

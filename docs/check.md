@@ -39,9 +39,28 @@ When the change has none of these, `check` says so and exits 0 without running a
 
 ## Which lint config it uses
 
-`golangci-lint` must be installed. Without it the check fails, unless the project waived `golangci-lint`.
+`golangci-lint` must be installed, in one of the places in [where it looks for tools](#where-it-looks-for-tools). Without it the check fails, unless the project waived `golangci-lint`.
 
 The lint check uses your project's golangci-lint config, else `~/.config/agent-skills/golangci.yml` (or `$AGENT_SKILLS_CONFIG_DIR/golangci.yml`), else the config bundled in go-gates, which `go-gates golangci-config` prints. The output names which one ran. Without `--all`, lint reports only findings on lines the change adds or edits.
+
+## Where it looks for tools
+
+A coding agent often starts with a short `PATH`. So before it runs any tool or project check, go-gates adds the directories below to the end of the `PATH` it uses and gives to the commands it runs, when they exist and are not there yet. What is already on your `PATH` always wins, and your shell files are not touched.
+
+| Directory | Where |
+|---|---|
+| mise shims | `$MISE_DATA_DIR/shims`, else `$XDG_DATA_HOME/mise/shims`, else `~/.local/share/mise/shims` |
+| asdf shims | `$ASDF_DATA_DIR/shims`, else `~/.asdf/shims` |
+| `go install` | `$GOBIN`, else the `bin` directory of each `$GOPATH` entry, else `~/go/bin` |
+| system | `/opt/homebrew/bin` and `/usr/local/bin` |
+
+Only environment variables are read, so a `GOBIN` set with `go env -w` is not seen.
+
+When a tool is in none of them, the output names it. A mise or asdf shim with no version set for the project counts as a missing tool, and the output says so. For `golangci-lint` alone, go-gates then goes on to the next directory. To install it:
+
+```bash
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+```
 
 ## Old code
 
@@ -53,6 +72,7 @@ Without `--all`, a `HARD` style finding fails the run only when the change makes
 | S15, S19, S22, S23, S24, S30, S31, S32, S33, S36 | it touches any line that causes the finding, such as the log and the return of S23, or the signature of S19. Removing the line that prevented it counts too |
 | S1, S2, S25, S26, S27 | it adds or renames the file, or creates the violation, for example by removing the last test or the source file of a test |
 | S20 | the file did not import that domain before |
+| S45, S46, S47 | the file did not have that comment, with the same text, before. Moving it, or editing the code next to it, does not count |
 | S28 | it adds or edits the call, or removes the build constraint |
 
 An untracked file is all new. In a file renamed in git, the code it kept is old. Run `git add` after a plain `mv`, since git cannot tell an untracked file was renamed.
@@ -75,9 +95,10 @@ Tags in `GOFLAGS`, and for lint the ones in the golangci-lint config, are kept. 
 | `CI sources:` | the `--ci-source` files, separated by spaces |
 | `Updated:` | the `--config-date` |
 | `Domains:` | the directories that hold a domain each, separated by spaces, for rules S20 and S31, or `none`. It has no flag, so it is read even when a check flag takes the place of the file |
+| `Doc comments:` | `required by the linter`, or `none`, the default. See [doc comments](#doc-comments). Like `Domains:`, it is read even when a check flag takes the place of the file |
 | `Waivers:` bullets | the part before the first `:` is a `--waive`. `Waivers: none` means no waivers |
 
-The file is refused with exit 2, before any check, when it would be only partly understood: a label that is not one of the above or `Go version:`, `Test:`, `golangci config:` and `Mocks:`, a value written on the line of a bullet list, a domain that is not a directory of the module, or a waiver such as `S99` that names no rule.
+The file is refused with exit 2, before any check, when it would be only partly understood: a label that is not one of the above or `Go version:`, `Test:`, `golangci config:` and `Mocks:`, a value written on the line of a bullet list, a domain that is not a directory of the module, another value for `Doc comments:`, or a waiver such as `S99` that names no rule.
 
 The second line of the output, right after the header, says which file was used or why none was:
 
@@ -87,7 +108,7 @@ The second line of the output, right after the header, says which file was used 
 | `config: none (run the setup-go-skills skill)` | there is no `origin` remote, or no file for it |
 | `config: none (<path> has no ## Go section, run the setup-go-skills skill)` | the file has no `## Go` section |
 | `config: none (--no-config)` | you passed `--no-config` |
-| `config: not read, the check flags on the command line are used` | you passed any of the five flags that take the place of the file |
+| `config: not read, the check flags on the command line are used` | you passed any of the five flags that take the place of the file. When the file holds `Domains:` or `Doc comments:`, the line also says that those were read |
 | `config: not read, running inside a go-gates run` | `check` was started by a go-gates run, which sets `GO_GATES_NESTED=1` for every process it starts, and no `--config` was given. Any other value of `GO_GATES_NESTED`, such as `0`, does not count |
 
 When no check is recorded, the project checks line stays `SKIPPED  project checks: none recorded`.
@@ -105,6 +126,16 @@ Domains: internal/loan internal/catalog
 ```
 
 With neither, both rules check nothing and a `WARN` line says so. Write `Domains: none` when the project has no domains. A composition root that connects the domains is not a domain, so leave it out of the list.
+
+## Doc comments
+
+Rule S45 reports a comment that gives no reason, and most doc comments give none. When the linter of the project demands them, record it in the repo config:
+
+```text
+Doc comments: required by the linter
+```
+
+S45 then accepts a doc comment of one line right above an exported declaration. A longer one, and any other comment, still has to give a reason.
 
 ## Output and logs
 

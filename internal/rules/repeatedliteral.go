@@ -35,14 +35,12 @@ func repeatedLiteral() *analysis.Analyzer {
 	}
 }
 
-// A flag with no default and no help text takes two empty strings, and a date at midnight takes several zeros.
 func repeatsByDesign(pass *analysis.Pass, call *ast.CallExpr) bool {
 	fn := calledFunc(pass, call)
 	return fn != nil && fn.Pkg() != nil && (fn.Pkg().Path() == "flag" || fn.FullName() == "time.Date")
 }
 
 func repeatedArgument(pass *analysis.Pass, call *ast.CallExpr) string {
-	// A builtin such as make has a type of its own at each call, and its arguments have a known order.
 	if fun := pass.TypesInfo.Types[call.Fun]; fun.IsBuiltin() || fun.IsType() {
 		return ""
 	}
@@ -65,7 +63,6 @@ func repeatedArgument(pass *analysis.Pass, call *ast.CallExpr) string {
 	return ""
 }
 
-// bareLiteral returns the text of an argument that says nothing about its meaning, or nothing for any other argument.
 func bareLiteral(pass *analysis.Pass, arg ast.Expr) string {
 	switch expr := ast.Unparen(arg).(type) {
 	case *ast.BasicLit:

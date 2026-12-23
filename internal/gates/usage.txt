@@ -43,6 +43,8 @@ comes from the origin remote. The setup-go-skills skill writes that section. It 
   Updated:     the --config-date.
   Domains:     space separated directories that hold a domain each, or none. Read even with a check
                flag, since no flag replaces it.
+  Doc comments: "required by the linter" lets rule S45 accept a one-line doc comment on an exported
+               declaration. "none" is the default. Read even with a check flag too.
   Waivers:     bullets "- <code or linter>: <reason>". The part before the first colon is a --waive.
                "Waivers: none" means no waivers.
 The second line of the output names the file used, or says why none was. Any of --repo-lint,
@@ -57,6 +59,9 @@ Gates, in order: format (gofmt), vet, project checks, golangci-lint, style rules
 the whole module, and the tests include the packages that import a changed one. Each
 gate prints how long it took and its first 40 lines, and counts the rest. The log file named in the
 summary keeps every gate with its time and its full output.
+
+Tools are looked up on PATH, then in the mise shims, the asdf shims, the go install directory,
+/opt/homebrew/bin and /usr/local/bin. The commands go-gates runs get the same PATH.
 
 golangci-lint must be installed: the gate fails without it, unless it is waived. It uses the project's
 config, else the user's ~/.config/agent-skills/golangci.yml (or $AGENT_SKILLS_CONFIG_DIR/

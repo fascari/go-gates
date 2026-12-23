@@ -7,12 +7,10 @@ import (
 )
 
 const (
-	// Below this share of common tokens a new test is taken for another test, not for the old one renamed.
 	renameSimilarity = 0.6
 )
 
 type (
-	// File is a test file on both sides of a change. The text is empty on the side that does not have it.
 	File struct {
 		Name   string
 		Before string
@@ -26,7 +24,6 @@ type (
 	}
 )
 
-// Compare needs every test file the change touches in one call, since a test may move from one to another.
 func Compare(files []File) []Loss {
 	var before, after []function
 	var broken []string
@@ -39,7 +36,6 @@ func Compare(files []File) []Loss {
 		after = append(after, now...)
 	}
 	for _, file := range files {
-		// A file that does not parse fails the vet gate, and what it still holds is unknown.
 		old, err := functionsOf(file.Name, file.Before)
 		if err == nil && !slices.Contains(broken, file.Name) {
 			before = append(before, old...)
@@ -53,7 +49,6 @@ func Compare(files []File) []Loss {
 	return found
 }
 
-// match maps the index of each old function to the index of what it became.
 func match(before, after []function) map[int]int {
 	pairs := map[int]int{}
 	taken := map[int]bool{}
@@ -132,7 +127,6 @@ func newSkips(before, after []function, pairs map[int]int) []Loss {
 		// Only the count is comparable, so the last ones are taken for the new ones.
 		added := now.skips[min(len(old.skips), len(now.skips)):]
 		for _, s := range added {
-			// A new test that skips when a tool is missing takes nothing away.
 			if s.isGuarded && !existed {
 				continue
 			}

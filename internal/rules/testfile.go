@@ -95,7 +95,6 @@ func isUnpaired(path string, siblings []string) bool {
 	return hasSource
 }
 
-// A tagged test file cannot take the name of its source file when the default suite already uses it.
 func hasBuildConstraint(file *ast.File) bool {
 	for _, group := range file.Comments {
 		if group.Pos() > file.Package {

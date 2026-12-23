@@ -86,7 +86,6 @@ func tokensOf(body string) map[string]int {
 	}
 }
 
-// similarity is the share of names and literals two bodies have in common, from 0 to 1.
 func similarity(a, b map[string]int) float64 {
 	common, total := 0, 0
 	for word, count := range a {

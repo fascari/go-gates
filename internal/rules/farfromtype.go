@@ -76,7 +76,6 @@ func typeNameOf(t types.Type) *types.TypeName {
 	return named.Obj()
 }
 
-// A file built for one platform holds the methods that only that platform has.
 func isInAnotherFile(pass *analysis.Pass, fn *ast.FuncDecl, owner *types.TypeName) bool {
 	path := pass.Fset.File(fn.Pos()).Name()
 	name := strings.TrimSuffix(path, ".go")

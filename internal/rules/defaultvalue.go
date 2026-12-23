@@ -37,7 +37,6 @@ func reportDefaults(pass *analysis.Pass, file *ast.File) {
 		if !ok {
 			return true
 		}
-		// An else if runs only when the first condition fails, and cmp.Or cannot say that.
 		branches[stmt.Else] = true
 		if !branches[stmt] && isDefault(pass, stmt) {
 			pass.Report(diagnostic(stmt, codeDefaultValue, "default written as an if; use cmp.Or"))
@@ -61,7 +60,6 @@ func isDefault(pass *analysis.Pass, stmt *ast.IfStmt) bool {
 	if checked := comparedToZero(pass, stmt.Cond, token.EQL); checked != nil {
 		return isSame(checked, target) && isSafeToEvaluate(pass, value)
 	}
-	// The default is already in the target, and the condition reads the value that replaces it.
 	checked := comparedToZero(pass, stmt.Cond, token.NEQ)
 	return checked != nil && isPlainPath(checked) && isSame(checked, value)
 }
@@ -70,7 +68,6 @@ func isSame(a, b ast.Expr) bool {
 	return types.ExprString(a) == types.ExprString(b)
 }
 
-// comparedToZero returns x of x == "", x == 0 or x == nil, in either order. With token.NEQ it reads != instead.
 func comparedToZero(pass *analysis.Pass, cond ast.Expr, operator token.Token) ast.Expr {
 	expr, ok := ast.Unparen(cond).(*ast.BinaryExpr)
 	if !ok || expr.Op != operator {
@@ -101,8 +98,6 @@ func isPlainPath(expr ast.Expr) bool {
 	}
 }
 
-// cmp.Or takes values of one comparable type, which leaves out functions, slices and maps.
-// An if that keeps the first of two errors is no default.
 func fitsCmpOr(pass *analysis.Pass, target, value ast.Expr) bool {
 	wanted := pass.TypesInfo.TypeOf(target)
 	return wanted != nil && types.Comparable(wanted) && !isError(wanted) && types.Identical(wanted, pass.TypesInfo.TypeOf(value))

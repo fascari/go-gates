@@ -108,7 +108,6 @@ func (l lookup) reportEmptySuccess(pass *analysis.Pass, matched ast.Expr, statem
 				found := causedBy(diagnostic(ret, codeEmptyLookup,
 					"empty value returned as success; return a not-found error the caller can match"), matched, ret)
 				if variable := localVariable(pass, l.body, ret.Results[i]); variable != nil {
-					// What filled the variable may have gone.
 					found = causedByRemovalIn(found, span(variable.Pos(), ret.End()))
 				}
 				pass.Report(found)
@@ -122,7 +121,6 @@ func (l lookup) isEmptyEntity(pass *analysis.Pass, expr ast.Expr, declared types
 	if lit, ok := expr.(*ast.CompositeLit); ok {
 		return len(lit.Elts) == 0 && isStruct(pass, lit)
 	}
-	// A variable nobody assigned is as empty as a literal, even when a failed call got its address.
 	if variable := localVariable(pass, l.body, expr); variable != nil && isStructType(variable.Type()) {
 		return !slices.ContainsFunc(assignedValues(pass, l.body, variable), func(value ast.Expr) bool {
 			lit, isLit := value.(*ast.CompositeLit)

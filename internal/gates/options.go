@@ -31,6 +31,7 @@ type (
 		addedOnly   bool
 		domains     []string
 		noDomains   bool
+		docComments string
 
 		config         string
 		noConfig       bool

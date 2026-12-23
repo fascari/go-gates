@@ -39,7 +39,6 @@ func partialCompare() *analysis.Analyzer {
 	}
 }
 
-// comparedVariables keeps the first comparison of each variable, since a later one adds no violation.
 func comparedVariables(pass *analysis.Pass) map[types.Object]*ast.CallExpr {
 	compared := map[types.Object]*ast.CallExpr{}
 	inspectTests(pass, func(n ast.Node) {
@@ -64,7 +63,6 @@ func isComparison(name string) bool {
 	return testifyComparison.MatchString(name) || libraryComparison.MatchString(name)
 }
 
-// reducedInto returns the variable that receives the fields, or nil when the loop does something else.
 func reducedInto(pass *analysis.Pass, loop *ast.RangeStmt) types.Object {
 	item, ok := loop.Value.(*ast.Ident)
 	if !ok || len(loop.Body.List) != 1 {

@@ -36,7 +36,6 @@ func bareSentinel() *analysis.Analyzer {
 	return analyzer
 }
 
-// A function that takes a context runs an operation. Without one it is a rule of the entity, and its caller knows the input.
 func takesContext(pass *analysis.Pass, fn *ast.FuncDecl) bool {
 	declared, ok := pass.TypesInfo.Defs[fn.Name].(*types.Func)
 	if !ok {
@@ -71,7 +70,6 @@ func bareReturn(pass *analysis.Pass, body *ast.BlockStmt, stmt *ast.ReturnStmt) 
 	for _, value := range assignedValues(pass, body, variable) {
 		found = causedBy(found, value)
 	}
-	// An assignment with context may have gone.
 	return causedByRemovalIn(found, span(variable.Pos(), stmt.End()))
 }
 

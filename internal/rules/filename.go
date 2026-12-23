@@ -72,8 +72,6 @@ func withoutPlatform(name string) string {
 	return name
 }
 
-// go/build owns the lists of known systems and architectures, and it keeps them private.
-// A name that carries one of them stops matching a context built for a system that does not exist.
 func isPlatform(word string) bool {
 	unknown := build.Context{
 		GOOS:   "nosuchos",

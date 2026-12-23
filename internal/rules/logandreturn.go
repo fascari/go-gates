@@ -19,7 +19,6 @@ var (
 )
 
 type (
-	// errorTrail follows the errors of one block. An error wrapped in a new variable keeps its origin.
 	errorTrail struct {
 		origin map[types.Object]types.Object
 		logged map[types.Object]ast.Node
@@ -96,7 +95,6 @@ func reportLoggedReturn(pass *analysis.Pass, statements []ast.Stmt, named []type
 			if call, wasLogged := trail.logged[trail.originOf(err)]; wasLogged {
 				found := diagnostic(call, codeLogAndReturn,
 					"error logged and returned; return it with context and let one boundary log it")
-				// Between the two, code that ended the block or replaced the error may have gone.
 				pass.Report(causedByRemovalIn(causedBy(found, call, ret), span(call.Pos(), ret.End())))
 				break
 			}
@@ -115,7 +113,6 @@ func (t errorTrail) follow(pass *analysis.Pass, stmt ast.Stmt) {
 		case *ast.FuncLit:
 			return false
 		case *ast.BlockStmt:
-			// What a block that returns logged belongs to its own return.
 			return !endsInReturn(node)
 		case *ast.CallExpr:
 			if !logs(pass, node) {

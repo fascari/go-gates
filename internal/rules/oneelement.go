@@ -81,7 +81,6 @@ func structList(pass *analysis.Pass, expr ast.Expr) types.Object {
 	return pass.TypesInfo.Uses[name]
 }
 
-// listOfField returns the list of an operand such as loans[0].ID.
 func listOfField(pass *analysis.Pass, expr ast.Expr) types.Object {
 	field, ok := expr.(*ast.SelectorExpr)
 	if !ok {

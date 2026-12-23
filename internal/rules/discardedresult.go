@@ -46,7 +46,6 @@ func discardsEntity(pass *analysis.Pass, assign *ast.AssignStmt) bool {
 	return results.Len() == 2 && isStructType(results.At(0).Type()) && isError(results.At(1).Type())
 }
 
-// isOwnCode leaves out other modules, which may offer no cheaper question.
 func isOwnCode(pass *analysis.Pass, fn *types.Func) bool {
 	if fn.Pkg() == nil {
 		return false

@@ -153,7 +153,6 @@ func (p *project) parseAll(names []string, mode parser.Mode) ([]sourceFile, erro
 		}
 		syntax, err := parser.ParseFile(p.fset, name, source, mode)
 		if err != nil {
-			// A template or partial Go file must not stop the run for the rest of the project.
 			continue
 		}
 		parsed = append(parsed, sourceFile{

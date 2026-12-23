@@ -10,14 +10,13 @@ import (
 )
 
 type (
-	// history tells the violations a change makes from the ones it found there.
 	history struct {
 		repo gitdiff.Repo
 		base string
 		seen map[string]gitdiff.Lines
+		past map[string]rules.FileVersion
 	}
 
-	// cause is code that makes a finding hold.
 	cause struct {
 		file      string
 		from      int
@@ -31,6 +30,7 @@ func (c *checker) newHistory() history {
 		repo: c.repo,
 		base: cmp.Or(c.opts.base, "HEAD"),
 		seen: map[string]gitdiff.Lines{},
+		past: map[string]rules.FileVersion{},
 	}
 }
 
@@ -85,6 +85,9 @@ func (h history) linesOf(ctx context.Context, file string) (gitdiff.Lines, error
 }
 
 func (h history) versionBefore(ctx context.Context, file string) (rules.FileVersion, error) {
+	if version, known := h.past[file]; known {
+		return version, nil
+	}
 	commit, err := h.repo.MergeBase(ctx, h.base)
 	if err != nil {
 		return rules.FileVersion{}, err
@@ -94,9 +97,13 @@ func (h history) versionBefore(ctx context.Context, file string) (rules.FileVers
 		return rules.FileVersion{}, err
 	}
 	siblings, err := h.repo.NamesAt(ctx, commit, path.Dir(file))
-	return rules.FileVersion{
+	if err != nil {
+		return rules.FileVersion{}, err
+	}
+	h.past[file] = rules.FileVersion{
 		Name:     file,
 		Text:     text,
 		Siblings: siblings,
-	}, err
+	}
+	return h.past[file], nil
 }

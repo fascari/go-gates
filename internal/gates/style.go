@@ -55,7 +55,6 @@ func (c *checker) findings(ctx context.Context, scope map[string]bool) ([]findin
 	return slices.Concat(directives, analyzed, unread), err
 }
 
-// stylePackages adds the packages where only a widowed test is left to judge.
 func (c *checker) stylePackages() []string {
 	if c.opts.all {
 		return c.pkgs
@@ -85,7 +84,6 @@ func hardOnly(found []finding) []finding {
 	return hard
 }
 
-// lines explains a repeated finding only the first time.
 func lines(found []finding) []string {
 	text := make([]string, 0, len(found))
 	explained := map[string]bool{}

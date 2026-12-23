@@ -52,7 +52,7 @@ func (c *checker) loadRepoConfig(ctx context.Context) error {
 	}
 	config, found := parseGoSection(string(text))
 	if skipped {
-		return c.useOnlyDomains(path, config)
+		return c.useWhatNoFlagSets(path, config)
 	}
 	if !found {
 		c.configNote = fmt.Sprintf("%snone (%s has no ## Go section, run the setup-go-skills skill)", notePrefix, path)
@@ -68,15 +68,23 @@ func (c *checker) loadRepoConfig(ctx context.Context) error {
 	return c.rejectProblems(path, config)
 }
 
-// No flag names the domains, so a check flag must not turn off the rules that need them.
-func (c *checker) useOnlyDomains(path string, config repoConfig) error {
-	c.opts.domains, c.opts.noDomains = config.domains, config.noDomains
-	if len(config.domains) == 0 {
+// No flag replaces these labels, so a check flag must not change the rules that need them.
+func (c *checker) useWhatNoFlagSets(path string, config repoConfig) error {
+	c.opts.domains, c.opts.noDomains, c.opts.docComments = config.domains, config.noDomains, config.docComments
+	var labels []string
+	if len(config.domains) > 0 {
+		labels = append(labels, labelDomains)
+	}
+	if config.docComments != "" {
+		labels = append(labels, labelDocs)
+	}
+	if len(labels) == 0 {
 		return nil
 	}
-	c.configNote += "; only Domains: comes from " + path
+	c.configNote += fmt.Sprintf("; only %s read from %s", strings.Join(labels, " and "), path)
 	return c.rejectProblems(path, repoConfig{
-		domains: config.domains,
+		domains:     config.domains,
+		docComments: config.docComments,
 	})
 }
 
@@ -90,6 +98,10 @@ func (c *checker) rejectProblems(path string, config repoConfig) error {
 	}
 	for _, code := range config.waive.unknownCodes() {
 		problems = append(problems, fmt.Sprintf("waiver %q names no style rule of go-gates", code))
+	}
+	if !slices.Contains([]string{"", noneValue, docsRequired}, config.docComments) {
+		problems = append(problems, fmt.Sprintf("%s takes %q or %q, not %q",
+			labelDocs, docsRequired, noneValue, config.docComments))
 	}
 	if len(problems) == 0 {
 		return nil
@@ -161,4 +173,5 @@ func (o *options) use(config repoConfig) {
 	o.waive = config.waive
 	o.domains = config.domains
 	o.noDomains = config.noDomains
+	o.docComments = config.docComments
 }

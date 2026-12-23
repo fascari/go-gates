@@ -104,7 +104,6 @@ func funcsWhere(pass *analysis.Pass, matches func(*ast.BlockStmt) bool) map[type
 }
 
 func defersRecover(pass *analysis.Pass, body ast.Node, handlers map[types.Object]bool) bool {
-	// recover stops a panic only when a deferred function calls it directly, in the panicking goroutine.
 	found := false
 	ast.Inspect(body, func(n ast.Node) bool {
 		deferred, ok := n.(*ast.DeferStmt)

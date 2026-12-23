@@ -44,6 +44,13 @@ The style check reads the changed Go files with analyzers. A `HARD` finding fail
 | S42 | HARD | a `//line` directive in a file that is not generated, because it hides the file from every check |
 | S43 | WARN | two or more identical bare `""`, `0`, `nil`, `true` or `false` side by side in one call, as in `find(id, "", "")`. Tests, `time.Date`, the `flag` package, builtins and variadic arguments are accepted |
 | S44 | WARN | a default written as `if x == "" { x = fallback }`, or replaced as in `if given != "" { x = given }`, also for `0` and `nil`, when the Go version of the file has `cmp.Or`. A fallback that calls a function, indexes, follows a pointer or builds a value is accepted, because `cmp.Or` always evaluates it. So are functions, slices and maps, which `cmp.Or` does not take, and a variable of type `error` |
+| S45 | HARD | a comment that gives no reason: it has none of the words `because`, `so`, `otherwise`, `unless` and `until`. A project whose linter demands doc comments can [accept them](https://github.com/fascari/go-gates/blob/main/docs/check.md#doc-comments) |
+| S46 | HARD | a comment longer than two lines, counting the lines of a comment block without its directives |
+| S47 | HARD | any comment in a `_test.go` file |
+
+S45, S46 and S47 also read a comment at the end of a code line, and never report the same comment twice: S47 wins, then S46. They accept directives such as `//go:embed` and `//nolint`, build constraints, cgo preambles, generated files, the `// Output:` of an example and a comment on a blank import. A comment that starts with `TODO` or `FIXME` only has to respect S46. The package doc comment of a source file belongs to S11.
+
+S45 and S46 also accept a license header and tool annotations. A license header is the first comment of the file, above the package clause with an empty line between them, and contains `Copyright` or `SPDX-License-Identifier`. A build constraint may come before it. An annotation is a line that starts with `// @`, as swaggo uses. In a comment that mixes prose and annotations, only the prose is judged. S47 accepts neither.
 
 S34 compares the test files the change touches, so it needs git history. A test that moved to another file or was renamed is not reported. A new test that skips inside an `if`, for example when a tool is missing, is not reported either. A test merged into a table, or removed together with the code it tested, is reported, which is why it only warns.
 

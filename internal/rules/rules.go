@@ -64,6 +64,16 @@ func sourceRules() []rule {
 			analyzer: goroutineRecover(),
 			code:     codeGoroutineRecover,
 		},
+		{
+			analyzer: commentWithoutReason(),
+			code:     codeNoReason,
+			hard:     true,
+		},
+		{
+			analyzer: longComment(),
+			code:     codeLongComment,
+			hard:     true,
+		},
 	}
 }
 
@@ -222,6 +232,11 @@ func testRules() []rule {
 		{
 			analyzer: partialCompare(),
 			code:     codePartialCompare,
+			hard:     true,
+		},
+		{
+			analyzer: testComment(),
+			code:     codeTestComment,
 			hard:     true,
 		},
 	}

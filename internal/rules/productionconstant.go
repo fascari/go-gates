@@ -51,7 +51,6 @@ func comparedOperands(pass *analysis.Pass, n ast.Node) []ast.Expr {
 	return nil
 }
 
-// testedConstant accepts a constant of a named type, since an enum member is the value the test means.
 func testedConstant(pass *analysis.Pass, expr ast.Expr) *types.Const {
 	name, ok := expr.(*ast.Ident)
 	if selector, isSelector := expr.(*ast.SelectorExpr); isSelector {

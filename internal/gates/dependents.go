@@ -21,7 +21,6 @@ type (
 	}
 )
 
-// testPackages adds to the changed packages every package whose code or tests import one, directly or not.
 func (c *checker) testPackages(ctx context.Context) ([]string, error) {
 	if c.opts.all || c.change.module {
 		return []string{wholeModule}, nil

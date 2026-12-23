@@ -18,13 +18,11 @@ const (
 )
 
 type (
-	// store remembers the trees that passed, for every session, and the blocks of one session.
 	store struct {
 		passes  string
 		journal string
 	}
 
-	// block with no tree marks a pass, which ends the blocks in a row before it.
 	block struct {
 		Tree      string `json:"tree"`
 		Remaining string `json:"remaining"`
@@ -35,7 +33,6 @@ type (
 		Advice advice
 	}
 
-	// entry is a line of the journal: a block, or the set of findings the user was last told about.
 	entry struct {
 		block
 		Advised *string `json:"advised,omitempty"`
@@ -79,7 +76,6 @@ func dropOld(dir string) {
 	}
 }
 
-// passOf returns what every session should tell its user about a tree that passed.
 func (s store) passOf(tree string) (advice, bool) {
 	text, err := os.ReadFile(filepath.Join(s.passes, tree))
 	var given advice
@@ -108,7 +104,6 @@ func (s store) endRow() error {
 	return s.record(block{})
 }
 
-// startOver forgets the blocks and the advice of a session with no id that ended.
 func (s store) startOver() error {
 	if s.lastAdvice() != "" {
 		if err := s.recordAdvice(""); err != nil {
@@ -144,7 +139,6 @@ func (s store) add(latest entry) error {
 	return errors.Join(err, file.Close())
 }
 
-// blocks returns the blocks in a row since the last pass, one per tree.
 func (s store) blocks() ([]block, error) {
 	entries, err := s.entries()
 	var row []block
@@ -161,7 +155,6 @@ func (s store) blocks() ([]block, error) {
 	return row, err
 }
 
-// lastAdvice returns nothing when the user was told nothing since the last clean pass.
 func (s store) lastAdvice() string {
 	entries, err := s.entries()
 	if err != nil {

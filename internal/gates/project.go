@@ -14,12 +14,10 @@ import (
 )
 
 type (
-	// Project is a module whose repository recorded its Go checks and that has a change to check.
 	Project struct {
 		checker *checker
 	}
 
-	// Verdict passes when it holds no failure and nothing unchecked. Unenforced findings are for the user to judge.
 	Verdict struct {
 		Failures   []Failure
 		Unchecked  []string
@@ -28,7 +26,6 @@ type (
 	}
 )
 
-// Open returns false when there is nothing to do: no recorded "## Go" section, or no Go change since the default branch.
 func Open(ctx context.Context, root string, assets Assets) (Project, bool, error) {
 	c := &checker{
 		began: time.Now(),
@@ -48,7 +45,6 @@ func Open(ctx context.Context, root string, assets Assets) (Project, bool, error
 	if err := c.requireHistory(ctx); err != nil {
 		return Project{}, false, err
 	}
-	// An agent may commit before it stops, and a comparison with HEAD would miss what it committed.
 	c.opts.base, _ = c.repo.DefaultBranch(ctx)
 	if err := c.scope(ctx); err != nil || !c.hasWork() {
 		return Project{}, false, err
@@ -89,7 +85,6 @@ func (p Project) Check(ctx context.Context) (Verdict, error) {
 	}, nil
 }
 
-// Fingerprint changes with whatever can change the verdict: the files, go-gates itself and the configs outside the project.
 func (p Project) Fingerprint(ctx context.Context) (string, error) {
 	c := p.checker
 	tree, err := c.repo.Fingerprint(ctx)

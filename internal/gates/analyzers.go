@@ -31,7 +31,6 @@ type (
 		detail   string
 		hard     bool
 		waived   bool
-		// existing marks a violation the change did not make, which no longer fails the gate.
 		existing bool
 	}
 
@@ -60,7 +59,9 @@ func (c *checker) analyzerFindings(ctx context.Context, scope map[string]bool) (
 		return nil, fmt.Errorf("finding the go-gates executable: %w", err)
 	}
 	vet := []string{"vet", "-vettool=" + exe, "-json"}
-	args := slices.Concat(vet, rules.DomainsArguments(c.opts.domains), c.tagFlags(), c.stylePackages())
+	docs := rules.DocCommentsArguments(c.opts.docComments == docsRequired)
+	settings := slices.Concat(rules.DomainsArguments(c.opts.domains), docs)
+	args := slices.Concat(vet, settings, c.tagFlags(), c.stylePackages())
 	cmd := c.command(ctx, "go", args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -149,7 +150,6 @@ func (c *checker) isInScope(code, file string, scope map[string]bool) bool {
 	return scope[file] || (code == rules.CodeUnpaired && slices.Contains(c.change.widowed, file))
 }
 
-// judge asks the history only when the answer matters, since each file costs some git commands.
 func (c *checker) judge(ctx context.Context, past history, f finding, causes []cause) (finding, error) {
 	matters := c.opts.addedOnly || (f.hard && !c.opts.all)
 	if !matters {
@@ -161,7 +161,6 @@ func (c *checker) judge(ctx context.Context, past history, f finding, causes []c
 	return f, err
 }
 
-// causesOf falls back to the reported line for a rule that names no other.
 func (c *checker) causesOf(d vetDiagnostic) []cause {
 	related := d.Related
 	if len(related) == 0 {

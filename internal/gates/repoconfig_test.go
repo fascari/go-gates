@@ -159,6 +159,11 @@ func TestChecker_LoadRepoConfig_ShouldRefuseAFileItCannotUse(t *testing.T) {
 			wantErr: "domain lone is not a directory of ",
 		},
 		{
+			name:    "should refuse an unknown value for the doc comments",
+			file:    "unknowndocs.md",
+			wantErr: `Doc comments: takes "required by the linter" or "none", not "yes"`,
+		},
+		{
 			name:    "should refuse a waiver that names no rule",
 			file:    "unknownwaiver.md",
 			wantErr: `waiver "S99" names no style rule`,
@@ -174,6 +179,36 @@ func TestChecker_LoadRepoConfig_ShouldRefuseAFileItCannotUse(t *testing.T) {
 			}
 
 			require.ErrorContains(t, c.loadRepoConfig(t.Context()), tt.wantErr)
+		})
+	}
+}
+
+func TestChecker_LoadRepoConfig_ShouldReadTheDocCommentsWhateverTheCheckFlags(t *testing.T) {
+	tests := []struct {
+		name           string
+		explicitChecks bool
+	}{
+		{
+			name: "should read them when the file is read",
+		},
+		{
+			name:           "should read them when a check flag takes the place of the file",
+			explicitChecks: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := &checker{
+				root: t.TempDir(),
+				opts: options{
+					config:         filepath.Join("testdata", "repoconfig", "requireddocs.md"),
+					explicitChecks: tt.explicitChecks,
+				},
+			}
+
+			require.NoError(t, c.loadRepoConfig(t.Context()))
+			require.Equal(t, "required by the linter", c.opts.docComments)
+			require.Contains(t, c.configNote, "requireddocs.md")
 		})
 	}
 }

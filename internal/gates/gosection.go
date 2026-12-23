@@ -12,10 +12,13 @@ const (
 	labelSources  = "CI sources:"
 	labelUpdated  = "Updated:"
 	labelDomains  = "Domains:"
+	labelDocs     = "Doc comments:"
 	bulletPrefix  = "- "
 	ciOnlyPrefix  = "CI only: "
 	ciMarker      = " (CI: "
 	noneValue     = "none"
+	docsRequired  = "required by the linter"
+	emptyValue    = "(empty)"
 )
 
 var (
@@ -24,14 +27,15 @@ var (
 
 type (
 	repoConfig struct {
-		repoLints  stringList
-		ciOnly     stringList
-		ciSources  stringList
-		configDate string
-		waive      waivers
-		domains    []string
-		noDomains  bool
-		problems   []string
+		repoLints   stringList
+		ciOnly      stringList
+		ciSources   stringList
+		configDate  string
+		waive       waivers
+		domains     []string
+		noDomains   bool
+		docComments string
+		problems    []string
 	}
 )
 

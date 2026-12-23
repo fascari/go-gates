@@ -17,7 +17,6 @@ import (
 )
 
 const (
-	// An agent harness ends a hook itself after some minutes, and then nobody learns that nothing was checked.
 	defaultTimeout = 5 * time.Minute
 
 	maxBlocks    = 3
@@ -38,7 +37,6 @@ type (
 		Stdout io.Writer
 	}
 
-	// event is what the harness writes on stdin. A field it leaves out keeps its zero value.
 	event struct {
 		SessionID      string `json:"session_id"`
 		Cwd            string `json:"cwd"`
@@ -98,7 +96,6 @@ func answerWithin(ctx context.Context, timeout time.Duration, env Env) (reply an
 	}
 }
 
-// receive gives up with ctx, since a harness that never closes stdin would hang the hook.
 func receive(ctx context.Context, stdin io.Reader) event {
 	received := make(chan event, 1)
 	go func() {
@@ -141,7 +138,6 @@ func decide(ctx context.Context, in event, assets gates.Assets) (answer, error) 
 	if err != nil {
 		return answer{}, err
 	}
-	// Sessions with no id share one record, and only this field tells where a new one starts.
 	if in.SessionID == "" && in.StopHookActive != nil && !*in.StopHookActive {
 		if err := store.startOver(); err != nil {
 			return answer{}, err
@@ -185,7 +181,6 @@ func judge(ctx context.Context, project gates.Project, store store) (answer, err
 	}
 }
 
-// advise tells the user about the same findings once in a session.
 func advise(store store, given advice) answer {
 	if store.lastAdvice() == given.Set {
 		return answer{}
@@ -207,7 +202,6 @@ func blockOrRelease(store store, earlier int, latest block) answer {
 	return blocked(latest.Remaining)
 }
 
-// An editor may save a file while the gates run, and then the pass belongs to neither tree.
 func recordUnlessMoved(ctx context.Context, project gates.Project, store store, passed pass) error {
 	now, err := project.Fingerprint(ctx)
 	if err != nil || now != passed.Tree {

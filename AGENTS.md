@@ -21,6 +21,7 @@ Before writing Go, read the `## Go` section of `~/.config/agent-skills/repos/<ow
 - Tasks, with mise: `mise run test`, `test-integration`, `lint`, `gates`, `build`, `fmt`, `tidy`. The CI in `.github/workflows/ci.yml` is the source of truth for what must pass.
 - A new style rule is added to `sourceRules()`, `designRules()`, `behaviorRules()` or `testRules()` in `internal/rules/rules.go` only, so the vet tool and the gate always agree. S34 and S42 are the exceptions and not analyzers: S34 compares two versions of a file and lives in `internal/testloss`, and S42 needs positions that a `//line` directive cannot move and lives in `internal/gates`. Document its code in the table of `docs/rules.md`.
 - The code a rule is tested on is a real Go file under `internal/rules/testdata/src/<rule>/`, with a `// want` comment on each line that must be reported. Never write it as a string in the test.
+- A comment in Go code states a reason in at most two lines, and a test has no comment at all (S45, S46, S47). Delete a comment that only says what the code does. Do not add a word such as "because" to keep it.
 - Help text lives in `usage.txt` files embedded with `go:embed`, never in a Go constant.
 
 ### Package layout

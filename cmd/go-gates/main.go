@@ -29,7 +29,6 @@ func main() {
 	os.Exit(code)
 }
 
-// go vet calls its -vettool with -V=full, -flags or a trailing .cfg path, never after a subcommand.
 func isVetToolCall(args []string) bool {
 	if len(args) < 2 {
 		return false

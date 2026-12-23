@@ -7,7 +7,6 @@ import (
 	"golang.org/x/tools/go/analysis"
 )
 
-// assignedValues returns what a function assigns to a variable, with nil for a value from a call with several results.
 func assignedValues(pass *analysis.Pass, body *ast.BlockStmt, variable types.Object) []ast.Expr {
 	var values []ast.Expr
 	ast.Inspect(body, func(n ast.Node) bool {

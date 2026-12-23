@@ -80,7 +80,6 @@ func onlyForwards(pass *analysis.Pass, fn *ast.FuncDecl) bool {
 	if !ok || calledFunc(pass, call) == nil {
 		return false
 	}
-	// Any other argument, such as a query or a limit, is something the function hides from its caller.
 	for _, arg := range call.Args {
 		if !isParameter(pass, fn, arg) {
 			return false

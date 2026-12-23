@@ -36,9 +36,8 @@ type (
 		skipped int
 		notRun  int
 
-		failures  []Failure
-		unchecked []string
-		// unenforced holds what fails the run although the CI of the project does not ask for it.
+		failures   []Failure
+		unchecked  []string
 		unenforced []Failure
 	}
 )
@@ -61,7 +60,6 @@ func (r *report) close() error {
 	return r.log.Close()
 }
 
-// start sets the time that the duration of the next gate counts from.
 func (r *report) start() {
 	r.started = r.now()
 }
@@ -70,7 +68,6 @@ func (r *report) printf(format string, args ...any) {
 	_, _ = fmt.Fprintf(r.out, format, args...)
 }
 
-// line goes to the output and to the log.
 func (r *report) line(text string) {
 	r.printf("%s\n", text)
 	r.logLine(text)
@@ -80,7 +77,6 @@ func (r *report) logLine(text string) {
 	_, _ = fmt.Fprintln(r.log, text)
 }
 
-// conclusion ends a gate or a project check, and the next one counts its time from here.
 func (r *report) conclusion(status, title string) {
 	r.line(fmt.Sprintf("%-8s %s [%s]", status, title, seconds(r.now().Sub(r.started))))
 	r.start()
@@ -123,7 +119,6 @@ func (r *report) fail(title, output string) {
 	})
 }
 
-// failUnenforced fails the run like fail does, and keeps the findings apart for the hook.
 func (r *report) failUnenforced(title, output string) {
 	r.failWithLimit(title, output, excerptLines)
 	r.unenforced = append(r.unenforced, Failure{
@@ -132,7 +127,6 @@ func (r *report) failUnenforced(title, output string) {
 	})
 }
 
-// failOnFindings keeps the findings that fail the gate apart from the warnings printed with them.
 func (r *report) failOnFindings(title, output, hard string) {
 	r.failWithLimit(title, output, noLimit)
 	r.failures = append(r.failures, Failure{
@@ -141,7 +135,6 @@ func (r *report) failOnFindings(title, output, hard string) {
 	})
 }
 
-// cannotCheck fails the run like fail does, for a gate that could not judge the change.
 func (r *report) cannotCheck(title, reason string) {
 	r.failWithLimit(title, reason, excerptLines)
 	r.unchecked = append(r.unchecked, title+": "+reason)
@@ -179,7 +172,6 @@ func (r *report) interrupted() {
 	r.line("go-gates: interrupted, the remaining gates did not run")
 }
 
-// detail prints the first lines of an output, and the log keeps all of it.
 func (r *report) detail(output string, limit int) {
 	if output == "" {
 		return
