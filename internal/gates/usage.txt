@@ -7,8 +7,9 @@ model is involved. go-gates never edits, formats or tidies the project it checks
 any --repo-lint command do run, so whatever they do still happens.
 
 The change is the Go files that differ from HEAD, uncommitted and untracked ones included. With
---base REF it is every Go file that differs from the merge base of REF and HEAD. When the change
-has no Go file, check prints a note and exits 0 without running any gate, unless --all is given.
+--base REF it is every Go file that differs from the merge base of REF and HEAD. A removed Go file
+and go.mod, go.sum, go.work and go.work.sum count too. A nested module is named, not checked. When
+the change has none of these, check prints a note and exits 0 without running any gate, unless --all is given.
 
   --root DIR         project root, which must hold a go.mod (default: current directory)
   --base REF         compare against the merge base with REF instead of HEAD
@@ -40,6 +41,8 @@ comes from the origin remote. The setup-go-skills skill writes that section. It 
                minus its trailing " (CI: file:line)", is a --repo-lint.
   CI sources:  space separated files, the --ci-source values.
   Updated:     the --config-date.
+  Domains:     space separated directories that hold a domain each, or none. Read even with a check
+               flag, since no flag replaces it.
   Waivers:     bullets "- <code or linter>: <reason>". The part before the first colon is a --waive.
                "Waivers: none" means no waivers.
 The second line of the output names the file used, or says why none was. Any of --repo-lint,
@@ -50,11 +53,12 @@ go-gates on its own project from running forever. A --config FILE is still read 
 A check in the file that holds a placeholder such as <service> cannot run as written, so check
 exits 2 before any gate. Rerun the setup-go-skills skill or pass --repo-lint.
 
-Gates, in order: format (gofmt), vet, project checks, golangci-lint, style rules, tests. Each
-gate prints its first 40 lines. The full output of every gate is kept in the log file named in
+Gates, in order: format (gofmt), vet, project checks, golangci-lint, style rules, tests. Vet reads
+the whole module, and the tests include the packages that import a changed one. Each
+gate prints its first 40 lines and counts the rest. The full output of every gate is kept in the log file named in
 the summary.
 
-golangci-lint is optional: the gate is SKIPPED when it is not installed. It uses the project's
+golangci-lint must be installed: the gate fails without it, unless it is waived. It uses the project's
 config, else the user's ~/.config/agent-skills/golangci.yml (or $AGENT_SKILLS_CONFIG_DIR/
 golangci.yml), else the kit's default, never golangci's bare defaults. The kit's default is the
 config bundled in this binary: print it with go-gates golangci-config. The output names which
@@ -68,6 +72,6 @@ does not. Every code is listed in https://github.com/fascari/go-gates/blob/main/
 
 Exit: 0 when no gate failed, 1 when one did or the run was interrupted (SIGINT or SIGTERM stops
 the running gate and its processes, and a second one ends go-gates at once), 2 on a usage error
-such as an unknown --base ref, a root that is not a Go module, a --config that is not a file or
+such as an unknown --base ref, an unknown label, domain or style code in the config, a root that is not a Go module, a --config that is not a file or
 cannot be read, a --config together with --no-config or a check flag, or a placeholder in a
 recorded check.

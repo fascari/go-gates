@@ -3,6 +3,7 @@ package gates
 import (
 	"cmp"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -68,6 +69,16 @@ func (c *checker) effectiveGoFlags(ctx context.Context) string {
 
 func isModMod(flag string) bool {
 	return strings.TrimLeft(flag, "-") == modModValue
+}
+
+func exitedWith(err error, code int) bool {
+	exit, isExit := errors.AsType[*exec.ExitError](err)
+	return isExit && exit.ExitCode() == code
+}
+
+func exited(err error) bool {
+	_, isExit := errors.AsType[*exec.ExitError](err)
+	return isExit
 }
 
 func withError(output string, err error) string {

@@ -58,12 +58,15 @@ func walkGoFiles(root string) ([]string, error) {
 }
 
 func isSkippedDir(path string) bool {
-	name := filepath.Base(path)
-	if slices.Contains([]string{"vendor", "testdata"}, name) || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+	if hasIgnoredName(filepath.Base(path)) {
 		return true
 	}
 	_, err := os.Stat(filepath.Join(path, "go.mod"))
 	return err == nil
+}
+
+func hasIgnoredName(dir string) bool {
+	return slices.Contains([]string{"vendor", "testdata"}, dir) || strings.HasPrefix(dir, ".") || strings.HasPrefix(dir, "_")
 }
 
 func isGenerated(root, name string) bool {

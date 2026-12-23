@@ -15,7 +15,7 @@ FAIL     style rules (7 hard, 5 warn, 5 file(s) checked)
            HARD  S8   lib.go:10  exit outside package main skips deferred cleanup
            WARN  S5   rules_test.go:14  time.Now in a test; inject the clock
 SKIPPED  tests (--no-test)
-== go-gates: 2 failed gate(s), 0 CI-only check(s) not run, full output in /tmp/go-gates.3226656635 ==
+== go-gates: 2 failed gate(s), 2 skipped, 0 CI-only check(s) not run, full output in /tmp/go-gates.3226656635 ==
 ```
 
 Read the result like this:
@@ -25,7 +25,7 @@ Read the result like this:
 | `PASS` | the check ran and found nothing |
 | `FAIL` | the check ran and found a problem. Fix it and run again |
 | `WARN` | worth reading, but it does not fail the run |
-| `SKIPPED` | the check did not run, for example `golangci-lint` is not installed. It is not a pass |
+| `SKIPPED` | the check did not run, for example because of `--no-test`. It is not a pass, and the last line counts it |
 | `NOT RUN` | a check your CI runs that cannot run on this machine. It is not a pass |
 
 The exit code is `0` when no check failed, `1` when one did, and `2` when go-gates could not check at all, for example because of an unknown `--base` or a directory that is not a Go module. Treat `2` as "not checked".

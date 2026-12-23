@@ -11,6 +11,7 @@ const (
 	labelWaivers  = "Waivers:"
 	labelSources  = "CI sources:"
 	labelUpdated  = "Updated:"
+	labelDomains  = "Domains:"
 	bulletPrefix  = "- "
 	ciOnlyPrefix  = "CI only: "
 	ciMarker      = " (CI: "
@@ -28,6 +29,9 @@ type (
 		ciSources  stringList
 		configDate string
 		waive      waivers
+		domains    []string
+		noDomains  bool
+		problems   []string
 	}
 )
 

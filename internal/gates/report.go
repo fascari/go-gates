@@ -14,11 +14,19 @@ const (
 )
 
 type (
+	Failure struct {
+		Title  string
+		Output string
+	}
+
 	report struct {
-		out    io.Writer
-		log    *os.File
-		failed int
-		notRun int
+		out       io.Writer
+		log       *os.File
+		failed    int
+		skipped   int
+		notRun    int
+		failures  []Failure
+		unchecked []string
 	}
 )
 
@@ -52,6 +60,7 @@ func (r *report) passWithFindings(title, output string) {
 }
 
 func (r *report) skip(title string) {
+	r.skipped++
 	r.printf("SKIPPED  %s\n", title)
 }
 
@@ -61,10 +70,25 @@ func (r *report) warn(text string) {
 
 func (r *report) fail(title, output string) {
 	r.failWithLimit(title, output, excerptLines)
+	r.failures = append(r.failures, Failure{
+		Title:  title,
+		Output: output,
+	})
 }
 
-func (r *report) failInFull(title, output string) {
+// failOnFindings keeps the findings that fail the gate apart from the warnings printed with them.
+func (r *report) failOnFindings(title, output, hard string) {
 	r.failWithLimit(title, output, noLimit)
+	r.failures = append(r.failures, Failure{
+		Title:  title,
+		Output: hard,
+	})
+}
+
+// cannotCheck fails the run like fail does, for a gate that could not judge the change.
+func (r *report) cannotCheck(title, reason string) {
+	r.failWithLimit(title, reason, excerptLines)
+	r.unchecked = append(r.unchecked, title+": "+reason)
 }
 
 func (r *report) failWithLimit(title, output string, limit int) {
@@ -72,6 +96,17 @@ func (r *report) failWithLimit(title, output string, limit int) {
 	r.printf("FAIL     %s\n", title)
 	r.record(title, output)
 	r.excerpt(output, limit)
+}
+
+func (r *report) conclude(title, output string, err error) {
+	switch {
+	case err == nil:
+		r.pass(title)
+	case exited(err):
+		r.fail(title, withError(output, err))
+	default:
+		r.cannotCheck(title, withError(output, err))
+	}
 }
 
 func (r *report) waived(title, output string) {
@@ -99,15 +134,20 @@ func (r *report) excerpt(output string, limit int) {
 		return
 	}
 	lines := strings.Split(output, "\n")
+	omitted := 0
 	if limit > 0 && len(lines) > limit {
+		omitted = len(lines) - limit
 		lines = lines[:limit]
 	}
 	for _, line := range lines {
 		r.printf("%s%s\n", indent, line)
 	}
+	if omitted > 0 {
+		r.printf("%s... %d more line(s) in the log\n", indent, omitted)
+	}
 }
 
 func (r *report) summary() {
-	r.printf("== go-gates: %d failed gate(s), %d CI-only check(s) not run, full output in %s ==\n",
-		r.failed, r.notRun, r.log.Name())
+	r.printf("== go-gates: %d failed gate(s), %d skipped, %d CI-only check(s) not run, full output in %s ==\n",
+		r.failed, r.skipped, r.notRun, r.log.Name())
 }

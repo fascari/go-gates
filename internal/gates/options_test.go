@@ -10,6 +10,7 @@ const (
 	flagRoot     = "--root"
 	flagConfig   = "--config"
 	flagNoConfig = "--no-config"
+	flagWaive    = "--waive"
 	configFile   = "x.md"
 )
 
@@ -36,7 +37,7 @@ func TestParseOptions_ShouldMarkTheChecksAsGivenWhenACheckFlagIsPresent(t *testi
 		},
 		{
 			name: "should mark them when --waive is present, even with an empty list",
-			args: []string{"--waive", ""},
+			args: []string{flagWaive, ""},
 		},
 	}
 	for _, tt := range tests {
@@ -141,7 +142,7 @@ func TestParseOptions_ShouldRejectAConfigFileTogetherWithWhatReplacesIt(t *testi
 		},
 		{
 			name: "should reject it when --waive is present, even with an empty list",
-			args: []string{flagConfig, configFile, "--waive", ""},
+			args: []string{flagConfig, configFile, flagWaive, ""},
 		},
 	}
 	for _, tt := range tests {
@@ -151,6 +152,12 @@ func TestParseOptions_ShouldRejectAConfigFileTogetherWithWhatReplacesIt(t *testi
 			require.ErrorContains(t, err, "--config cannot be combined with")
 		})
 	}
+}
+
+func TestParseOptions_ShouldRejectAWaiverOfNoRule(t *testing.T) {
+	_, err := parseOptions([]string{flagWaive, "S7,S34,S99,unparam"})
+
+	require.EqualError(t, err, "--waive names no style rule of go-gates: S99")
 }
 
 func TestParseOptions_ShouldTellWhetherTheRootWasGiven(t *testing.T) {

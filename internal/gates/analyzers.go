@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/fascari/go-gates/internal/gitdiff"
+	"github.com/fascari/go-gates/internal/rules"
 )
 
 var (
@@ -55,7 +56,8 @@ func (c *checker) analyzerFindings(ctx context.Context, scope map[string]bool) (
 	if err != nil {
 		return nil, fmt.Errorf("finding the go-gates executable: %w", err)
 	}
-	args := slices.Concat([]string{"vet", "-vettool=" + exe, "-json"}, c.buildFlags(), c.pkgs)
+	vet := []string{"vet", "-vettool=" + exe, "-json"}
+	args := slices.Concat(vet, rules.DomainsArguments(c.opts.domains), c.buildFlags(), c.pkgs)
 	cmd := c.command(ctx, "go", args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -153,10 +155,12 @@ func (c *checker) render(ctx context.Context, diagnostics []vetDiagnostic, scope
 			found = append(found, f)
 		}
 	}
-	slices.SortFunc(found, func(a, b finding) int {
-		return cmp.Or(cmp.Compare(a.file, b.file), cmp.Compare(a.line, b.line), cmp.Compare(a.String(), b.String()))
-	})
+	slices.SortFunc(found, compareFindings)
 	return found, nil
+}
+
+func compareFindings(a, b finding) int {
+	return cmp.Or(cmp.Compare(a.file, b.file), cmp.Compare(a.line, b.line), cmp.Compare(a.String(), b.String()))
 }
 
 func (c *checker) locate(posn string) (file string, line int, ok bool) {
@@ -185,15 +189,19 @@ func (c *checker) classify(d vetDiagnostic, file string, line int) finding {
 }
 
 func (f finding) String() string {
-	level := "WARN"
-	if f.hard {
-		level = "HARD"
-	}
-	text := fmt.Sprintf("%s  %-4s %s:%d  %s", level, f.category, f.file, f.line, f.message)
+	text := f.position() + "  " + f.message
 	if f.waived {
 		return text + " (waived by the project)"
 	}
 	return text
+}
+
+func (f finding) position() string {
+	level := "WARN"
+	if f.hard {
+		level = "HARD"
+	}
+	return fmt.Sprintf("%s  %-4s %s:%d", level, f.category, f.file, f.line)
 }
 
 func (c *checker) buildFlags() []string {

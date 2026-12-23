@@ -8,9 +8,13 @@ go-gates check --base origin/main --race
 
 ## What "the change" is
 
-By default, the Go files that differ from `HEAD`, uncommitted and untracked ones included. With `--base REF`, every Go file that differs from the merge base of `REF` and `HEAD`. With `--all`, the whole module.
+By default, the Go files that differ from `HEAD`, uncommitted and untracked ones included. A removed Go file and a change to `go.mod`, `go.sum`, `go.work` or `go.work.sum` count too. With `--base REF`, every Go file that differs from the merge base of `REF` and `HEAD`. With `--all`, the whole module.
 
-When the change has no Go file, `check` says so and exits 0 without running any check, unless you pass `--all`.
+A change can break a package it does not touch. So `go vet` always reads the whole module, and the tests also run for every package that imports a changed one, directly or not. Format, lint and the style rules read only the changed files.
+
+A changed file that belongs to a nested module is not checked. `check` names that module in a `WARN` line, and `--root` checks it.
+
+When the change has none of these, `check` says so and exits 0 without running any check, unless you pass `--all`.
 
 ## Flags
 
@@ -35,6 +39,8 @@ When the change has no Go file, `check` says so and exits 0 without running any 
 
 ## Which lint config it uses
 
+`golangci-lint` must be installed. Without it the check fails, unless the project waived `golangci-lint`.
+
 The lint check uses your project's golangci-lint config, else `~/.config/agent-skills/golangci.yml` (or `$AGENT_SKILLS_CONFIG_DIR/golangci.yml`), else the config bundled in go-gates, which `go-gates golangci-config` prints. The output names which one ran. Without `--all`, lint reports only findings on lines the change adds or edits.
 
 ## Files the style rules cannot read
@@ -50,7 +56,10 @@ A file that a build constraint excludes, such as one tagged `integration`, is no
 | `CI checks:` bullets | `- CI only: <name> (CI: file:line), <why>` is a `--ci-only`. Any other bullet, minus its trailing ` (CI: file:line)`, is a `--repo-lint` |
 | `CI sources:` | the `--ci-source` files, separated by spaces |
 | `Updated:` | the `--config-date` |
+| `Domains:` | the directories that hold a domain each, separated by spaces, for rules S20 and S31, or `none`. It has no flag, so it is read even when a check flag takes the place of the file |
 | `Waivers:` bullets | the part before the first `:` is a `--waive`. `Waivers: none` means no waivers |
+
+The file is refused with exit 2, before any check, when it would be only partly understood: a label that is not one of the above or `Go version:`, `Test:`, `golangci config:` and `Mocks:`, a value written on the line of a bullet list, a domain that is not a directory of the module, or a waiver such as `S99` that names no rule.
 
 The second line of the output, right after the header, says which file was used or why none was:
 
@@ -69,9 +78,19 @@ A recorded check runs as written, so one that holds a placeholder such as `<serv
 
 The nested rule is what lets a repository record, as its own check, a command that runs go-gates on itself, as this one does: the nested run does not read the file again, so it cannot start itself forever. A `--config FILE` given on the command line is still read, because a recorded check does not pass one.
 
+## Domains
+
+Rule S20 reports a domain that imports another, and S31 a domain operation that returns a sentinel error with no context. Every directory under `internal/app/` counts as a domain. In any other layout, list them in the repo config, relative to the module root:
+
+```text
+Domains: internal/loan internal/catalog
+```
+
+With neither, both rules check nothing and a `WARN` line says so. Write `Domains: none` when the project has no domains. A composition root that connects the domains is not a domain, so leave it out of the list.
+
 ## Output and logs
 
-Each check except the style rules prints its first 40 lines. The style rules print every finding. The full output of every check goes to the log file named in the last line, in the operating system's temp directory.
+Each check except the style rules prints its first 40 lines and how many more the log holds. `golangci-lint` runs with no limit on repeated findings and without the source lines. The style rules print every finding. The full output of every check goes to the log file named in the last line, in the operating system's temp directory.
 
 ## Exit codes
 
@@ -79,4 +98,4 @@ Each check except the style rules prints its first 40 lines. The style rules pri
 |---|---|
 | 0 | no check failed, or the change has no Go file |
 | 1 | a check failed, or the run was interrupted |
-| 2 | usage error, such as an unknown `--base`, a root that is not a Go module, a `--config` that is not a file, or a recorded check with a placeholder |
+| 2 | usage error, such as an unknown `--base`, a root that is not a Go module, a `--config` that is not a file, a recorded check with a placeholder, or a repo config that names what does not exist |

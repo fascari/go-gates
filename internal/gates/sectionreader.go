@@ -1,6 +1,9 @@
 package gates
 
 import (
+	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -8,6 +11,10 @@ const (
 	listNone listMode = iota
 	listChecks
 	listWaivers
+)
+
+var (
+	sectionLabel = regexp.MustCompile(`^[A-Za-z][A-Za-z -]*:`)
 )
 
 type (
@@ -22,15 +29,16 @@ type (
 func (s *sectionReader) read(line string) {
 	switch {
 	case strings.HasPrefix(line, labelChecks):
-		s.mode = listChecks
+		s.startList(line, listChecks)
 	case strings.HasPrefix(line, labelWaivers):
-		s.mode = listWaivers
-		if labelValue(line) == noneValue {
-			s.mode = listNone
-		}
+		s.startList(line, listWaivers)
 	case strings.HasPrefix(line, labelSources):
 		s.mode = listNone
-		s.readSources(labelValue(line))
+		s.config.ciSources = append(s.config.ciSources, valuesOf(line)...)
+	case strings.HasPrefix(line, labelDomains):
+		s.mode = listNone
+		s.config.domains = valuesOf(line)
+		s.config.noDomains = labelValue(line) == noneValue
 	case strings.HasPrefix(line, labelUpdated):
 		s.mode = listNone
 		s.config.configDate = labelValue(line)
@@ -38,14 +46,27 @@ func (s *sectionReader) read(line string) {
 		s.readBullet(strings.TrimSpace(strings.TrimPrefix(line, bulletPrefix)))
 	default:
 		s.mode = listNone
+		s.rejectUnknownLabel(line)
 	}
 }
 
-func (s *sectionReader) readSources(value string) {
-	if value == noneValue {
-		return
+func (s *sectionReader) startList(line string, mode listMode) {
+	s.mode = mode
+	switch labelValue(line) {
+	case "":
+	case noneValue:
+		s.mode = listNone
+	default:
+		s.config.problems = append(s.config.problems,
+			fmt.Sprintf("%q is not read; write one bullet per item below the label", strings.TrimSpace(line)))
 	}
-	s.config.ciSources = append(s.config.ciSources, strings.Fields(value)...)
+}
+
+func (s *sectionReader) rejectUnknownLabel(line string) {
+	label := sectionLabel.FindString(line)
+	if label != "" && !slices.Contains([]string{"Go version:", "Test:", "golangci config:", "Mocks:"}, label) {
+		s.config.problems = append(s.config.problems, fmt.Sprintf("unknown label %q", label))
+	}
 }
 
 func (s *sectionReader) readBullet(value string) {
@@ -86,6 +107,14 @@ func ciOnlyName(text string) string {
 	}
 	name, _, _ := strings.Cut(text, ", ")
 	return name
+}
+
+func valuesOf(line string) []string {
+	value := labelValue(line)
+	if value == noneValue {
+		return nil
+	}
+	return strings.Fields(value)
 }
 
 func labelValue(line string) string {

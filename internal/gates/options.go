@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 )
 
 var (
@@ -28,6 +29,8 @@ type (
 		configDate  string
 		waive       waivers
 		addedOnly   bool
+		domains     []string
+		noDomains   bool
 
 		config         string
 		noConfig       bool
@@ -95,6 +98,9 @@ func (o *options) rejectContradictions() error {
 	case o.config != "" && o.explicitChecks:
 		return errors.New("--config cannot be combined with --repo-lint, --ci-only, --ci-source, --config-date or --waive, " +
 			"which take the place of the config file")
+	}
+	if unknown := o.waive.unknownCodes(); len(unknown) > 0 {
+		return fmt.Errorf("--waive names no style rule of go-gates: %s", strings.Join(unknown, ", "))
 	}
 	return nil
 }

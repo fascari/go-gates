@@ -32,6 +32,7 @@ func TestParseGoSection_ShouldReadWhatTheSectionRecords(t *testing.T) {
 				"- CI only: image build (CI: ci.yml:9), needs the registry",
 				"- echo second-check",
 				"CI sources: ci.yml other.yml",
+				"Domains: internal/loan internal/catalog",
 				"Test: go test ./...",
 				"Waivers:",
 				"- S7: hand-written doubles, per CODEOWNERS:24",
@@ -47,6 +48,32 @@ func TestParseGoSection_ShouldReadWhatTheSectionRecords(t *testing.T) {
 				ciSources:  stringList{ciFile, "other.yml"},
 				configDate: oldDate,
 				waive:      waivers{"S7", "gochecknoglobals"},
+				domains:    []string{"internal/loan", "internal/catalog"},
+			},
+		},
+		{
+			name: "should tell that the project has no domains when the line says none",
+			text: sectionText(
+				"## Go",
+				"Domains: none",
+			),
+			want: repoConfig{
+				noDomains: true,
+			},
+		},
+		{
+			name: "should keep what it cannot read as problems",
+			text: sectionText(
+				"## Go",
+				"Mocks: written by hand",
+				"Domain: internal/loan",
+				"Waivers: S7",
+			),
+			want: repoConfig{
+				problems: []string{
+					`unknown label "Domain:"`,
+					`"Waivers: S7" is not read; write one bullet per item below the label`,
+				},
 			},
 		},
 		{

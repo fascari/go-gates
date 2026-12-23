@@ -41,6 +41,12 @@ func TestChecker_GolangciArgs_ShouldScopeTheRun(t *testing.T) {
 			wantFlags: []string{"--path-mode", "abs"},
 		},
 		{
+			name:      "should lift the limits of golangci-lint when it supports it",
+			opts:      options{all: true},
+			cfg:       golangciConfig{help: "--max-issues-per-linter int\n--max-same-issues int"},
+			wantFlags: []string{"--max-issues-per-linter=0", "--max-same-issues=0"},
+		},
+		{
 			name: "should pass the config and disable each waived linter",
 			opts: options{
 				all:   true,

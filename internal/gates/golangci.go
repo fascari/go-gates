@@ -3,7 +3,6 @@ package gates
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -13,6 +12,7 @@ import (
 )
 
 const (
+	exitIssuesFound  = 1
 	exitNoConfigFile = 6
 
 	flagPathMode = "--path-mode"
@@ -39,12 +39,16 @@ func (g golangciConfig) close() {
 
 func (c *checker) golangciGate(ctx context.Context) {
 	if _, err := exec.LookPath(c.resolve("golangci-lint")); err != nil {
-		c.rep.skip("lint (golangci-lint not installed)")
+		c.missingGolangci()
+		return
+	}
+	if len(c.pkgs) == 0 {
+		c.rep.skip("lint (the change leaves no Go file to read)")
 		return
 	}
 	cfg, err := c.selectGolangci(ctx)
 	if err != nil {
-		c.rep.fail("lint (golangci-lint)", err.Error())
+		c.rep.cannotCheck("lint (golangci-lint)", err.Error())
 		return
 	}
 	defer cfg.close()
@@ -57,19 +61,46 @@ func (c *checker) golangciGate(ctx context.Context) {
 		c.rep.pass(title)
 	case c.opts.waive.has(waiveWholeGolangci):
 		c.rep.waived(title, withError(out, err))
+	case exitedWith(err, exitIssuesFound):
+		c.rep.fail(title, out)
 	default:
-		c.rep.fail(title, withError(out, err))
+		c.rep.cannotCheck(title, withError(out, err))
 	}
+}
+
+func (c *checker) missingGolangci() {
+	const reason = "golangci-lint is not installed"
+	if c.opts.waive.has(waiveWholeGolangci) {
+		c.rep.skip("lint (" + reason + ", waived by the project)")
+		return
+	}
+	c.rep.cannotCheck("lint (golangci-lint)", reason+"; install it, or waive golangci-lint")
 }
 
 func reportFormats() []string {
 	return []string{"checkstyle", "code-climate", "html", "json", "junit-xml", "sarif", "tab", "teamcity"}
 }
 
+// runFlags lets two runs overlap, and prints each finding once with nothing cut by golangci-lint's own limits.
+func runFlags() []string {
+	return []string{
+		"--allow-parallel-runners",
+		"--max-issues-per-linter=0",
+		"--max-same-issues=0",
+		"--output.text.print-issued-lines=false",
+	}
+}
+
 func (c *checker) golangciArgs(cfg golangciConfig) []string {
 	args := []string{"run", "--fix=false", "--modules-download-mode=" + c.modulesMode()}
 	if cfg.lists(flagPathMode) {
 		args = append(args, flagPathMode, "abs")
+	}
+	for _, flag := range runFlags() {
+		name, _, _ := strings.Cut(flag, "=")
+		if cfg.lists(name) {
+			args = append(args, flag)
+		}
 	}
 	for _, format := range reportFormats() {
 		flag := "--output." + format + ".path"
@@ -111,7 +142,7 @@ func (c *checker) selectGolangci(ctx context.Context) (golangciConfig, error) {
 			label: "project config",
 		}, nil
 	}
-	if exit, isExit := errors.AsType[*exec.ExitError](err); !isExit || exit.ExitCode() != exitNoConfigFile {
+	if !exitedWith(err, exitNoConfigFile) {
 		return golangciConfig{}, fmt.Errorf("reading the golangci-lint config: %w\n%s", err, out)
 	}
 	if user := userGolangciPath(); user != "" {

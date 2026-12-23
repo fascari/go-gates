@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 const (
@@ -31,11 +33,12 @@ func hasPlaceholder(command string) bool {
 }
 
 func (c *checker) loadRepoConfig(ctx context.Context) error {
-	if note, skipped := c.unreadConfigNote(); skipped {
+	note, skipped := c.unreadConfigNote()
+	if skipped && note != noteCheckFlags {
 		c.configNote = note
 		return nil
 	}
-	c.configNote = noteNoFile
+	c.configNote = cmp.Or(note, noteNoFile)
 	path, err := c.configPath(ctx)
 	if err != nil || path == "" {
 		return err
@@ -48,16 +51,50 @@ func (c *checker) loadRepoConfig(ctx context.Context) error {
 		return fmt.Errorf("reading %s: %w", path, err)
 	}
 	config, found := parseGoSection(string(text))
+	if skipped {
+		return c.useOnlyDomains(path, config)
+	}
 	if !found {
 		c.configNote = fmt.Sprintf("%snone (%s has no ## Go section, run the setup-go-skills skill)", notePrefix, path)
 		return nil
 	}
+	c.adopted = true
+	c.configText = string(text)
+	c.opts.use(config)
+	c.configNote = notePrefix + path
 	if err := rejectPlaceholders(path, config.repoLints); err != nil {
 		return err
 	}
-	c.opts.use(config)
-	c.configNote = notePrefix + path
-	return nil
+	return c.rejectProblems(path, config)
+}
+
+// No flag names the domains, so a check flag must not turn off the rules that need them.
+func (c *checker) useOnlyDomains(path string, config repoConfig) error {
+	c.opts.domains, c.opts.noDomains = config.domains, config.noDomains
+	if len(config.domains) == 0 {
+		return nil
+	}
+	c.configNote += "; only Domains: comes from " + path
+	return c.rejectProblems(path, repoConfig{
+		domains: config.domains,
+	})
+}
+
+func (c *checker) rejectProblems(path string, config repoConfig) error {
+	problems := config.problems
+	for _, domain := range config.domains {
+		info, err := os.Stat(filepath.Join(c.root, domain))
+		if err != nil || !info.IsDir() {
+			problems = append(problems, fmt.Sprintf("domain %s is not a directory of %s", domain, c.root))
+		}
+	}
+	for _, code := range config.waive.unknownCodes() {
+		problems = append(problems, fmt.Sprintf("waiver %q names no style rule of go-gates", code))
+	}
+	if len(problems) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s cannot be used as written: %s", path, strings.Join(problems, "; "))
 }
 
 func (c *checker) unreadConfigNote() (string, bool) {
@@ -122,4 +159,6 @@ func (o *options) use(config repoConfig) {
 	o.ciSources = config.ciSources
 	o.configDate = config.configDate
 	o.waive = config.waive
+	o.domains = config.domains
+	o.noDomains = config.noDomains
 }

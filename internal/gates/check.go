@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
@@ -23,7 +22,10 @@ const (
 	exitFailed = 1
 	exitUsage  = 2
 
+	exitCommandNotFound = 127
+
 	argumentBudget = 16 * 1024
+	wholeModule    = "./..."
 )
 
 type (
@@ -42,6 +44,7 @@ type (
 		assets     Assets
 		root       string
 		repo       gitdiff.Repo
+		change     change
 		files      []string
 		pkgs       []string
 		rep        *report
@@ -49,6 +52,8 @@ type (
 		env        []string
 		hardCodes  map[string]bool
 		configNote string
+		configText string
+		adopted    bool
 	}
 )
 
@@ -69,20 +74,30 @@ func Run(ctx context.Context, args []string, env Env) int {
 	if err := c.prepare(ctx); err != nil {
 		return usageFailure(env.Stderr, err)
 	}
-	if !opts.all && len(c.files) == 0 {
+	if !c.hasWork() {
 		_, _ = fmt.Fprintln(env.Stdout, "go-gates: no changed Go files, nothing to check (use --all for the whole module)")
+		if len(c.change.nested) > 0 {
+			_, _ = fmt.Fprintf(env.Stdout, "WARN     %s\n", nestedNote(c.change.nested))
+		}
 		return exitOK
 	}
-	rep, err := newReport(env.Stdout)
-	if err != nil {
+	if err := c.check(ctx, env.Stdout); err != nil {
 		return usageFailure(env.Stderr, err)
+	}
+	return c.exitCode()
+}
+
+func (c *checker) check(ctx context.Context, out io.Writer) error {
+	rep, err := newReport(out)
+	if err != nil {
+		return err
 	}
 	defer func() {
 		_ = rep.close()
 	}()
 	c.rep = rep
 	c.runGates(ctx)
-	return c.exitCode()
+	return nil
 }
 
 func usageFailure(errOut io.Writer, err error) int {
@@ -100,11 +115,18 @@ func (c *checker) prepare(ctx context.Context) error {
 	if err := c.loadRepoConfig(ctx); err != nil {
 		return err
 	}
+	if err := c.scope(ctx); err != nil {
+		return err
+	}
+	return c.setUp(ctx)
+}
+
+func (c *checker) setUp(ctx context.Context) error {
 	if err := c.setUpRules(); err != nil {
 		return err
 	}
 	c.prepareEnv(ctx)
-	return c.scope(ctx)
+	return nil
 }
 
 func (c *checker) openRoot() error {
@@ -146,6 +168,7 @@ func (c *checker) setUpRules() error {
 		GeneratesMocks: mocks,
 	}
 	c.hardCodes = rules.HardCodes(c.rules)
+	c.hardCodes[codeLineDirective] = true
 	return nil
 }
 
@@ -191,7 +214,7 @@ func (c *checker) scope(ctx context.Context) error {
 			return fmt.Errorf("listing Go files: %w", err)
 		}
 		c.files = walked
-		c.pkgs = []string{"./..."}
+		c.pkgs = []string{wholeModule}
 		return nil
 	}
 	names, err := c.repo.ChangedFiles(ctx, c.opts.base)
@@ -200,12 +223,20 @@ func (c *checker) scope(ctx context.Context) error {
 	}
 	c.files = existingGoFiles(c.root, names)
 	c.pkgs = packagesOf(c.files)
+	c.change = changeIn(c.root, names)
 	return nil
+}
+
+func (c *checker) hasWork() bool {
+	return c.opts.all || len(c.files) > 0 || len(c.change.removed) > 0 || c.change.module
 }
 
 func (c *checker) runGates(ctx context.Context) {
 	c.rep.printf("== go-gates :: %s :: %d package scope(s) ==\n", filepath.Base(c.root), len(c.pkgs))
 	c.rep.printf("%s\n", c.configNote)
+	if len(c.change.nested) > 0 {
+		c.rep.warn(nestedNote(c.change.nested))
+	}
 	gates := []func(context.Context){
 		c.formatGate,
 		c.vetGate,
@@ -240,8 +271,8 @@ func (c *checker) formatGate(ctx context.Context) {
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
 		err := cmd.Run()
-		if _, isExit := errors.AsType[*exec.ExitError](err); err != nil && !isExit {
-			c.rep.fail(title, err.Error())
+		if err != nil && !exited(err) {
+			c.rep.cannotCheck(title, err.Error())
 			return
 		}
 		output = append(output, stdout.String()+stderr.String())
@@ -266,13 +297,10 @@ func gatedLines(output string, files []string) []string {
 	return kept
 }
 
+// A change can break a package it does not touch, so vet compiles the whole module.
 func (c *checker) vetGate(ctx context.Context) {
-	out, err := c.capture(ctx, "go", slices.Concat([]string{"vet"}, c.pkgs)...)
-	if err != nil {
-		c.rep.fail("vet", withError(out, err))
-		return
-	}
-	c.rep.pass("vet")
+	out, err := c.capture(ctx, "go", "vet", wholeModule)
+	c.rep.conclude("vet", out, err)
 }
 
 func (c *checker) projectChecks(ctx context.Context) {
@@ -285,11 +313,11 @@ func (c *checker) projectChecks(ctx context.Context) {
 		}
 		title := "project check: " + command
 		out, err := c.capture(ctx, "bash", "-c", command)
-		if err != nil {
-			c.rep.fail(title, withError(out, err))
+		if exitedWith(err, exitCommandNotFound) {
+			c.rep.cannotCheck(title, withError(out, err))
 			continue
 		}
-		c.rep.pass(title)
+		c.rep.conclude(title, out, err)
 	}
 	for _, name := range c.opts.ciOnly {
 		c.rep.notRunInCI(name)
@@ -328,10 +356,15 @@ func (c *checker) testGate(ctx context.Context) {
 	if c.opts.integration {
 		args = append(args, "-tags", "integration")
 	}
-	out, err := c.capture(ctx, "go", slices.Concat(args, c.pkgs)...)
+	pkgs, err := c.testPackages(ctx)
 	if err != nil {
-		c.rep.fail("tests", withError(out, err))
+		c.rep.cannotCheck("tests", err.Error())
 		return
 	}
-	c.rep.pass("tests")
+	if len(pkgs) == 0 {
+		c.rep.skip("tests (no package depends on the change)")
+		return
+	}
+	out, err := c.capture(ctx, "go", slices.Concat(args, pkgs)...)
+	c.rep.conclude("tests", out, err)
 }
