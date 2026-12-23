@@ -24,18 +24,15 @@ var (
 )
 
 type (
-	// answer is the JSON the harness reads. The zero value stands for silence.
 	answer struct {
 		Decision      string `json:"decision,omitempty"`
 		Reason        string `json:"reason,omitempty"`
 		SystemMessage string `json:"systemMessage,omitempty"`
 	}
 
-	// advice is what the user should know about a change that passed. The zero value is nothing to say.
 	advice struct {
 		Text string `json:"text"`
-		// Set identifies the findings, whatever the log and the lines they are on.
-		Set string `json:"set"`
+		Set  string `json:"set"`
 	}
 )
 
@@ -90,7 +87,11 @@ func uncheckedError(verdict gates.Verdict) error {
 }
 
 func remaining(verdict gates.Verdict) string {
-	outputs := slices.Concat(outputsOf("FAIL ", verdict.Failures), outputsOf(leaveAlone, verdict.Unenforced))
+	notRun := make([]string, 0, len(verdict.Unchecked))
+	for _, gate := range verdict.Unchecked {
+		notRun = append(notRun, "NOT RUN "+gate)
+	}
+	outputs := slices.Concat(outputsOf("FAIL ", verdict.Failures), notRun, outputsOf(leaveAlone, verdict.Unenforced))
 	return bounded(outputs, verdict.Log)
 }
 

@@ -29,6 +29,21 @@ func TestAdviceOn_ShouldIdentifyTheFindingsWhateverTheirLinesAndTheLog(t *testin
 	require.Empty(t, adviceOn(gates.Verdict{}))
 }
 
+func TestRemaining_ShouldNameWhatDidNotRunHoweverLongTheFailuresAre(t *testing.T) {
+	long := strings.Repeat("problem\n", 50)
+	verdict := gates.Verdict{
+		Unchecked: []string{"lint (golangci-lint): golangci-lint was not found"},
+	}
+	for _, title := range []string{"first gate", "second gate", "third gate", "fourth gate"} {
+		verdict.Failures = append(verdict.Failures, gates.Failure{
+			Title:  title,
+			Output: long,
+		})
+	}
+
+	require.Contains(t, remaining(verdict), "\nNOT RUN lint (golangci-lint): golangci-lint was not found\n")
+}
+
 func TestRemaining_ShouldCountWhatItLeavesOut(t *testing.T) {
 	var lines []string
 	for i := range 50 {
