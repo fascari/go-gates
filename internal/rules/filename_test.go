@@ -4,25 +4,15 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"golang.org/x/tools/go/analysis/analysistest"
 )
 
 func TestFileName_ShouldReportAFileNameWithAnUnderscore(t *testing.T) {
-	runAnalyzer(t, fileName(), map[string]string{
-		"bad_name.go": `package sample // want "file name has an underscore"
-`,
-		"fine.go":    emptyPackage,
-		"ok_test.go": emptyPackage,
-	})
+	analysistest.Run(t, analysistest.TestData(), fileName(), "filename")
 }
 
 func TestTestFileName_ShouldReportTestFilesThatTestTheInternals(t *testing.T) {
-	runAnalyzer(t, testFileName(), map[string]string{
-		"export_test.go": `package sample // want "forbidden test file name"
-`,
-		"store_internal_test.go": `package sample // want "forbidden test file name"
-`,
-		"store_test.go": emptyPackage,
-	})
+	analysistest.Run(t, analysistest.TestData(), testFileName(), "testfilename")
 }
 
 func TestHasUnderscore_ShouldJudgeTheNameBeforeTheBuildConstraintSuffixes(t *testing.T) {

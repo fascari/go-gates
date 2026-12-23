@@ -1,43 +1,9 @@
 package rules
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"golang.org/x/tools/go/analysis"
-	"golang.org/x/tools/go/analysis/analysistest"
-)
-
-const (
-	sourceFile   = "sample.go"
-	testFile     = "sample_test.go"
-	emptyPackage = "package sample\n"
-
-	testifyAssertStub = `package assert
-
-import "testing"
-
-type Assertions struct{}
-
-func New(t testing.TB) *Assertions {
-	return &Assertions{}
-}
-
-func Equal(t testing.TB, want, got any) bool {
-	return want == got
-}
-
-func (a *Assertions) Equal(want, got any) bool {
-	return want == got
-}
-`
-	errgroupStub = `package errgroup
-
-type Group struct{}
-
-func (g *Group) Go(f func() error) {}
-`
 )
 
 func TestHardCodes_ShouldMatchRuleSeverity(t *testing.T) {
@@ -76,20 +42,4 @@ func TestHardCodes_ShouldMatchRuleSeverity(t *testing.T) {
 			require.Equal(t, tt.want, HardCodes(tt.project)[tt.code])
 		})
 	}
-}
-
-func runAnalyzer(t *testing.T, analyzer *analysis.Analyzer, files map[string]string) {
-	t.Helper()
-	sources := make(map[string]string, len(files))
-	for name, text := range files {
-		if !strings.Contains(name, "/") {
-			name = "sample/" + name
-		}
-		sources[name] = text
-	}
-	dir, cleanup, err := analysistest.WriteFiles(sources)
-	require.NoError(t, err)
-	t.Cleanup(cleanup)
-
-	analysistest.Run(t, dir, analyzer, "sample")
 }
