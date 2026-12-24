@@ -1,3 +1,5 @@
 package x
 
-var Fresh = 3
+var (
+	Fresh = 3
+)

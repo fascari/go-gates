@@ -1,5 +1,6 @@
 package x
 
-var Old = 1
-
-var Edited = 2
+var (
+	Old = 1
+	New = 2
+)

@@ -235,9 +235,11 @@ func TestCheck_ShouldEnforceTheKitLintConfig(t *testing.T) {
 	require.Contains(t, got.Stdout, "FAIL     lint (golangci-lint, kit config)")
 	require.Equal(t, []string{
 		"loan.go:12 nilerr",
+		"loan.go:17 decorder",
 		"loan.go:21 revive",
 		"loan.go:29 nolintlint",
 		"loan.go:33 revive",
+		"loan.go:5 grouper",
 		"loan_test.go:10 usetesting",
 		"loan_test.go:11 forbidigo",
 		"loan_test.go:9 revive",
@@ -257,7 +259,7 @@ func TestCheck_ShouldLintOnlyWhatTheChangeAdds(t *testing.T) {
 	require.Equal(t, 1, got.Exit, got.Stdout)
 	require.Equal(t, []string{
 		"edited.go:5 gochecknoglobals",
-		"new.go:3 gochecknoglobals",
+		"new.go:4 gochecknoglobals",
 	}, matches(lintFinding, got.Stdout))
 }
 

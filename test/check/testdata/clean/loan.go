@@ -2,12 +2,16 @@ package clean
 
 import "errors"
 
-var ErrNotFound = errors.New("not found")
+var (
+	ErrNotFound = errors.New("not found")
+)
 
-type Loan struct {
-	ID     string
-	Status string
-}
+type (
+	Loan struct {
+		ID     string
+		Status string
+	}
+)
 
 func Find(loans []Loan, id string) (Loan, error) {
 	for _, l := range loans {

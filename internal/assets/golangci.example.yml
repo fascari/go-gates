@@ -4,10 +4,9 @@
 # Changed from the base, each for a reason:
 # - The staticcheck `checks` override is dropped. It left only ST1005 on and turned off every
 #   SA and S1 check.
-# - grouper is dropped and decorder's declaration-count checks are off. go-style says to skip
-#   the block for a one-off declaration and to keep dec-num-check off, and grouper's
-#   require-grouping demands the opposite. decorder's order check is off too, because types before
-#   functions separates a type from its methods, which go-design keeps together.
+# - decorder's order check is off, because types before functions separates a type from its
+#   methods when a file holds a single type. grouper and the declaration counts stay on, since
+#   go-style asks for one block of each kind per file.
 # - revive's flag-parameter is on, since go-style asks for two functions instead of a flag.
 # - line-length-limit appeared twice, once at 130 and once disabled, and the later entry won.
 #   It is now one disabled entry: Effective Go says Go has no line length limit and the Google
@@ -34,6 +33,7 @@ linters:
         - decorder
         - goconst
         - gocyclo
+        - grouper
         - misspell
         - nakedret
         - revive
@@ -71,12 +71,16 @@ linters:
         usetesting:
             context-background: true
             context-todo: true
+        grouper:
+            const-require-grouping: true
+            type-require-grouping: true
+            var-require-grouping: true
         decorder:
             ignore-underscore-vars: false
-            disable-dec-num-check: true
-            disable-type-dec-num-check: true
-            disable-const-dec-num-check: true
-            disable-var-dec-num-check: true
+            disable-dec-num-check: false
+            disable-type-dec-num-check: false
+            disable-const-dec-num-check: false
+            disable-var-dec-num-check: false
             disable-dec-order-check: true
             disable-init-func-first-check: false
         revive:
