@@ -1,5 +1,7 @@
 # go-gates
 
+![go-gates: the Go Gopher points to a conveyor carrying checks through a gate](docs/banner.png)
+
 One command that checks a Go change: format, vet, lint, style rules and tests, each with a clear PASS or FAIL.
 
 ## The problem
@@ -83,3 +85,5 @@ Run `go-gates <command> -h` for the options of `check`, `arch` and `ide`. Everyt
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+The banner is based on the [Go Gopher](https://go.dev/blog/gopher) by Renée French, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
