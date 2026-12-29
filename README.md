@@ -52,7 +52,7 @@ In this order:
 | Check | What it runs |
 |---|---|
 | format | `gofmt -l` on the changed files |
-| vet | `go vet` on the whole module, since a change can break a package it does not touch |
+| vet | `go vet` on the changed packages and on every package that imports one, since a change can break a package it does not touch |
 | project checks | the commands your CI runs, when your project records them (see [the repo config](docs/check.md#the-repo-config)) |
 | lint | `golangci-lint` with your project's config, else a default one bundled in go-gates |
 | style rules | go-gates' own rules about names, tests and error handling (see [the rules](docs/rules.md)) |

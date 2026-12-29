@@ -56,10 +56,11 @@ func (c *checker) findings(ctx context.Context, scope map[string]bool) ([]findin
 }
 
 func (c *checker) stylePackages() []string {
-	if c.opts.all {
-		return c.pkgs
+	pkgs := c.pkgs
+	if !c.opts.all {
+		pkgs = packagesOf(slices.Concat(c.files, c.change.widowed))
 	}
-	return packagesOf(slices.Concat(c.files, c.change.widowed))
+	return c.unbuildableTagged.withoutDirs(c.root, pkgs)
 }
 
 func (c *checker) warnUnknownDomains() {

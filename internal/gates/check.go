@@ -46,6 +46,7 @@ type (
 		root       string
 		repo       gitdiff.Repo
 		change     change
+		names      []string
 		files      []string
 		pkgs       []string
 		rep        *report
@@ -57,6 +58,9 @@ type (
 		adopted    bool
 		began      time.Time
 		golangci   string
+
+		unbuildable       unbuildable
+		unbuildableTagged unbuildable
 	}
 )
 
@@ -228,6 +232,7 @@ func (c *checker) scope(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	c.names = names
 	c.files = existingGoFiles(c.root, names)
 	c.pkgs = packagesOf(c.files)
 	c.change = changeIn(c.root, names)
@@ -305,14 +310,53 @@ func gatedLines(output string, files []string) []string {
 	return kept
 }
 
-// A change can break a package it does not touch, so vet compiles the whole module.
 // The tag also hides the files marked !integration, so vet runs without it and then with it.
 func (c *checker) vetGate(ctx context.Context) {
-	out, err := c.capture(ctx, "go", "vet", wholeModule)
-	if err == nil {
-		out, err = c.capture(ctx, "go", slices.Concat([]string{"vet"}, c.tagFlags(), []string{wholeModule})...)
+	plain, plainErr := c.vet(ctx, nil, &c.unbuildable)
+	tagged, taggedErr := c.vet(ctx, c.tagFlags(), &c.unbuildableTagged)
+	c.reportUnbuildable()
+	if plainErr != nil {
+		c.rep.conclude("vet", plain, plainErr)
+		return
 	}
-	c.rep.conclude("vet", out, err)
+	c.rep.conclude("vet", tagged, taggedErr)
+}
+
+// A change can break a package it does not touch, so vet also reads every package that imports a changed one.
+func (c *checker) vet(ctx context.Context, tagFlags []string, lacking *unbuildable) (string, error) {
+	pkgs, err := c.affectedPackages(ctx, tagFlags)
+	if err != nil {
+		return "", err
+	}
+	out, err := c.vetPackages(ctx, tagFlags, pkgs)
+	if err == nil || !mayLackSomething(out) {
+		return out, err
+	}
+	found, listErr := c.findUnbuildable(ctx, tagFlags, pkgs)
+	if listErr != nil || len(found.broken) == 0 {
+		return out, err
+	}
+	*lacking = found
+	return c.vetPackages(ctx, tagFlags, found.without(pkgs))
+}
+
+func (c *checker) vetPackages(ctx context.Context, tagFlags, pkgs []string) (string, error) {
+	if len(pkgs) == 0 {
+		return "", nil
+	}
+	return c.capture(ctx, "go", slices.Concat([]string{"vet"}, tagFlags, pkgs)...)
+}
+
+func (c *checker) reportUnbuildable() {
+	names := slices.Concat(c.unbuildable.missing(), c.unbuildableTagged.missing())
+	if len(names) == 0 {
+		return
+	}
+	causes := slices.Concat(c.unbuildable.causes, c.unbuildableTagged.causes)
+	slices.Sort(names)
+	slices.Sort(causes)
+	c.rep.cannotCheck(unbuildableTitle, fmt.Sprintf("vet, lint, style rules and tests leave these out:\n%s\n%s",
+		strings.Join(slices.Compact(names), "\n"), strings.Join(slices.Compact(causes), "\n")))
 }
 
 func (c *checker) projectChecks(ctx context.Context) {
@@ -366,13 +410,21 @@ func (c *checker) testGate(ctx context.Context) {
 		args = append(args, "-race")
 	}
 	args = append(args, c.testTagFlags()...)
-	pkgs, err := c.testPackages(ctx)
+	pkgs, err := c.affectedPackages(ctx, c.testTagFlags())
 	if err != nil {
 		c.rep.cannotCheck("tests", err.Error())
 		return
 	}
 	if len(pkgs) == 0 {
 		c.rep.skip("tests (no package depends on the change)")
+		return
+	}
+	lacking := c.unbuildable
+	if c.opts.integration {
+		lacking = c.unbuildableTagged
+	}
+	if pkgs = lacking.without(pkgs); len(pkgs) == 0 {
+		c.rep.skip("tests (this machine cannot build the packages)")
 		return
 	}
 	out, err := c.capture(ctx, "go", slices.Concat(args, pkgs)...)

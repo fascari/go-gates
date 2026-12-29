@@ -10,7 +10,9 @@ go-gates check --base origin/main --race
 
 By default, the Go files that differ from `HEAD`, uncommitted and untracked ones included. A removed Go file and a change to `go.mod`, `go.sum`, `go.work` or `go.work.sum` count too. With `--base REF`, every Go file that differs from the merge base of `REF` and `HEAD`. With `--all`, the whole module.
 
-A change can break a package it does not touch. So `go vet` always reads the whole module, and the tests also run for every package that imports a changed one, directly or not. Format, lint and the style rules read only the changed files. Lint and the style rules fail only on what the change adds or edits (see [old code](#old-code)).
+A change can break a package it does not touch. So `go vet` and the tests also read every package that imports a changed one, directly or not, and the ones that imported a package the change removed. A changed file that is not Go, such as an embedded one or a C header, counts for the package it sits in. A package that none of this reaches is not read, so one that cannot build does not fail a change that has nothing to do with it. When `go.mod`, `go.sum`, `go.work` or `go.work.sum` changes, or with `--all`, both read the whole module.
+
+Format, lint and the style rules read only the changed files. Lint and the style rules fail only on what the change adds or edits (see [old code](#old-code)).
 
 A changed file that belongs to a nested module is not checked. `check` names that module in a `WARN` line, and `--root` checks it.
 
@@ -42,6 +44,14 @@ When the change has none of these, `check` says so and exits 0 without running a
 `golangci-lint` must be installed, in one of the places in [where it looks for tools](#where-it-looks-for-tools). Without it the check fails, unless the project waived `golangci-lint`.
 
 The lint check uses your project's golangci-lint config, else `~/.config/agent-skills/golangci.yml` (or `$AGENT_SKILLS_CONFIG_DIR/golangci.yml`), else the config bundled in go-gates, which `go-gates golangci-config` prints. The output names which one ran. Without `--all`, lint reports only findings on lines the change adds or edits.
+
+## Packages this machine cannot build
+
+A package that uses cgo needs a C compiler, and often a C library that `pkg-config` finds. When `go vet` fails because this machine lacks one of them, `check` prints a `FAIL` line named `packages this machine cannot build`, with the packages of the change that need it and what is missing. It then leaves those packages out of vet, lint, the style rules and the tests, and checks the others as usual.
+
+The run exits 1, because those packages were not checked. The [hook](hook.md) tells the user and does not block the agent for it.
+
+Any other error is a failure of the check that found it. That includes a C header that is not found, because the code may name it wrong.
 
 ## Where it looks for tools
 
@@ -81,7 +91,7 @@ Three cases are read as old code, because nothing in the lines shows them: a fun
 
 ## Files with a build tag
 
-`go vet`, `golangci-lint` and the style rules always read files tagged `integration`, even without `--integration`. That flag only decides whether the integration tests run, since they may need a database or a container. `go vet` runs without the tag and then with it, so files marked `!integration` are read too.
+`go vet`, `golangci-lint` and the style rules always read files tagged `integration`, even without `--integration`. That flag only decides whether the integration tests run, since they may need a database or a container. `go vet` runs without the tag and then with it, so files marked `!integration` are read too. Each run finds the packages that import the change with its own tags.
 
 Tags in `GOFLAGS`, and for lint the ones in the golangci-lint config, are kept. A file that needs another tag or another system is not read. The style rules report it as `WARN SKIP`, so you know it was not checked.
 

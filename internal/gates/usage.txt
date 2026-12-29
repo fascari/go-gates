@@ -55,9 +55,10 @@ go-gates on its own project from running forever. A --config FILE is still read 
 A check in the file that holds a placeholder such as <service> cannot run as written, so check
 exits 2 before any gate. Rerun the setup-go-skills skill or pass --repo-lint.
 
-Gates, in order: format (gofmt), vet, project checks, golangci-lint, style rules, tests. Vet reads
-the whole module, and the tests include the packages that import a changed one. Each
-gate prints how long it took and its first 40 lines, and counts the rest. The log file named in the
+Gates, in order: format (gofmt), vet, project checks, golangci-lint, style rules, tests. Vet and
+the tests include the packages that import a changed one, and read the whole module when go.mod,
+go.sum, go.work or go.work.sum changed. A package that needs a C compiler or a library this machine
+lacks is named in a FAIL line of its own and left out of the other gates. Each gate prints how long it took and its first 40 lines, and counts the rest. The log file named in the
 summary keeps every gate with its time and its full output.
 
 Tools are looked up on PATH, then in the mise shims, the asdf shims, the go install directory,

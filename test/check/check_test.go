@@ -79,6 +79,12 @@ func TestCheck_ShouldFailWhenTheChangeBreaksAGate(t *testing.T) {
 			wantDetail: "m.ID undefined",
 		},
 		{
+			name:       "should fail when a package that imports the change only with the integration tag stops compiling",
+			fixture:    "brokentaggedimporter",
+			wantGate:   failVet,
+			wantDetail: "loan/loan.go:8:9: invalid operation",
+		},
+		{
 			name:       "should fail when a file others need is removed",
 			fixture:    "unchanged",
 			remove:     "member/member.go",
@@ -113,6 +119,38 @@ func TestCheck_ShouldFailWhenTheChangeBreaksAGate(t *testing.T) {
 			require.Contains(t, got.Stdout, tt.wantDetail)
 		})
 	}
+}
+
+func TestCheck_ShouldPassWhenAnUnrelatedPackageCannotBuildHere(t *testing.T) {
+	t.Parallel()
+	project := clitest.Changed(t, "missinglibrary")
+
+	got := check(t, project, "--waive", "golangci-lint")
+
+	require.Equal(t, 0, got.Exit, got.Stdout)
+	require.Contains(t, got.Stdout, "PASS     vet")
+	require.Contains(t, got.Stdout, "PASS     tests")
+	require.NotContains(t, got.Stdout, "go-gates-no-such-library")
+}
+
+func TestCheck_ShouldSayWhichPackagesCannotBuildHereAndCheckTheOthers(t *testing.T) {
+	t.Parallel()
+	project := clitest.Changed(t, "missinglibraryimported")
+
+	without := check(t, project, "--waive", "golangci-lint")
+	project.Overlay(t, "textfee")
+	with := check(t, project, "--waive", "golangci-lint")
+
+	require.Equal(t, 1, without.Exit, without.Stdout)
+	require.Contains(t, without.Stdout, "FAIL     packages this machine cannot build")
+	require.Contains(t, without.Stdout, "example.com/x/shelf\n")
+	require.Contains(t, without.Stdout, "go-gates-no-such-library")
+	require.Contains(t, without.Stdout, "PASS     vet")
+	require.Contains(t, without.Stdout, "PASS     tests")
+	require.Equal(t, 1, with.Exit, with.Stdout)
+	require.Contains(t, with.Stdout, "FAIL     packages this machine cannot build")
+	require.Contains(t, with.Stdout, failVet)
+	require.Contains(t, with.Stdout, "loan/loan.go:6:9: invalid operation")
 }
 
 func TestCheck_ShouldFailOnHardStyleFindings(t *testing.T) {

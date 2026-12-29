@@ -48,6 +48,10 @@ func (c *checker) golangciGate(ctx context.Context) {
 		c.rep.skip("lint (the change leaves no Go file to read)")
 		return
 	}
+	if len(c.lintPackages()) == 0 {
+		c.rep.skip("lint (this machine cannot build the packages)")
+		return
+	}
 	cfg, err := c.selectGolangci(ctx)
 	if err != nil {
 		c.rep.cannotCheck("lint (golangci-lint)", err.Error())
@@ -119,7 +123,11 @@ func (c *checker) golangciArgs(cfg golangciConfig) []string {
 	if !c.opts.all {
 		args = append(args, "--new-from-merge-base", cmp.Or(c.opts.base, "HEAD"))
 	}
-	return append(args, c.pkgs...)
+	return append(args, c.lintPackages()...)
+}
+
+func (c *checker) lintPackages() []string {
+	return c.unbuildableTagged.withoutDirs(c.root, c.pkgs)
 }
 
 func (c *checker) runHelp(ctx context.Context) string {
