@@ -20,6 +20,9 @@ import (
 const (
 	decisionBlock = "block"
 	adoptedConfig = "adopted.md"
+
+	formattedFixture   = "formatted"
+	unformattedFixture = "unformatted"
 )
 
 type (
@@ -47,12 +50,12 @@ func TestHook_ShouldStaySilentWhenThereIsNothingToFix(t *testing.T) {
 	}{
 		{
 			name:    "should be silent when every gate passes",
-			fixture: "formatted",
+			fixture: formattedFixture,
 			config:  adoptedConfig,
 		},
 		{
 			name:    "should be silent when the repository did not adopt go-gates",
-			fixture: "unformatted",
+			fixture: unformattedFixture,
 			config:  "notadopted.md",
 		},
 	}
@@ -66,9 +69,88 @@ func TestHook_ShouldStaySilentWhenThereIsNothingToFix(t *testing.T) {
 	}
 }
 
+func TestHook_ShouldHoldASessionOnlyForItsOwnWork(t *testing.T) {
+	tests := []struct {
+		name    string
+		fixture string
+		act     func(t *testing.T, h harness, project clitest.Project)
+		want    string
+	}{
+		{
+			name:    "should be silent when the failure was there before the session",
+			fixture: unformattedFixture,
+			act:     func(*testing.T, harness, clitest.Project) {},
+		},
+		{
+			name:    "should be silent when the session only adds good code next to the failure",
+			fixture: unformattedFixture,
+			act: func(t *testing.T, _ harness, project clitest.Project) {
+				project.Overlay(t, "goodfile")
+			},
+		},
+		{
+			name:    "should block when the session breaks a gate",
+			fixture: formattedFixture,
+			act: func(t *testing.T, _ harness, project clitest.Project) {
+				project.Overlay(t, "unformatted/after")
+			},
+			want: decisionBlock,
+		},
+		{
+			name:    "should block when the session breaks a gate and commits it",
+			fixture: formattedFixture,
+			act: func(t *testing.T, _ harness, project clitest.Project) {
+				project.Git(t, "switch", "-q", "-c", "topic")
+				project.Overlay(t, "unformatted/after")
+				project.Commit(t)
+			},
+			want: decisionBlock,
+		},
+		{
+			name:    "should block when the session breaks a gate and is resumed",
+			fixture: formattedFixture,
+			act: func(t *testing.T, h harness, project clitest.Project) {
+				project.Overlay(t, "unformatted/after")
+				h.begin(t, "resume")
+			},
+			want: decisionBlock,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			project := clitest.Changed(t, tt.fixture)
+			h := newHarness(t, project, adoptedConfig)
+			h.begin(t, "startup")
+
+			tt.act(t, h, project)
+
+			require.Equal(t, tt.want, h.stop(t, "s1").Decision)
+		})
+	}
+}
+
+func TestHook_ShouldCheckTheWholeBranchWhenItDidNotSeeTheSessionStart(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, clitest.Changed(t, unformattedFixture), adoptedConfig)
+	h.begin(t, "resume")
+
+	require.Equal(t, decisionBlock, h.stop(t, "s1").Decision)
+}
+
+func TestHook_ShouldNotBlockOnTheProjectLintOfAFileTheSessionDidNotTouch(t *testing.T) {
+	t.Parallel()
+	project := clitest.Changed(t, "projectlint")
+	h := newLintingHarness(t, project)
+	h.begin(t, "startup")
+	project.Overlay(t, "goodfile")
+
+	require.Empty(t, h.stop(t, "s1"))
+}
+
 func TestHook_ShouldBlockOnceForTheSameTree(t *testing.T) {
 	t.Parallel()
-	project := clitest.Changed(t, "unformatted")
+	project := clitest.Changed(t, unformattedFixture)
 	h := newHarness(t, project, adoptedConfig)
 	before := project.Snapshot(t)
 
@@ -84,7 +166,7 @@ func TestHook_ShouldBlockOnceForTheSameTree(t *testing.T) {
 
 func TestHook_ShouldReleaseTheAgentAfterThreeBlocks(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, clitest.Changed(t, "unformatted"), adoptedConfig)
+	h := newHarness(t, clitest.Changed(t, unformattedFixture), adoptedConfig)
 
 	var decisions []string
 	for range 4 {
@@ -97,7 +179,7 @@ func TestHook_ShouldReleaseTheAgentAfterThreeBlocks(t *testing.T) {
 
 func TestHook_ShouldCheckAgainOnlyWhenSomethingChanged(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, clitest.Changed(t, "formatted"), "counting.md")
+	h := newHarness(t, clitest.Changed(t, formattedFixture), "counting.md")
 	runs := filepath.Join(t.TempDir(), "runs")
 	h.env = append(h.env, "RUNS="+runs)
 	runsAfterStop := func(session string) int {
@@ -119,7 +201,7 @@ func TestHook_ShouldCheckAgainOnlyWhenSomethingChanged(t *testing.T) {
 
 func TestHook_ShouldCheckWhatTheAgentCommitted(t *testing.T) {
 	t.Parallel()
-	project := clitest.Changed(t, "unformatted")
+	project := clitest.Changed(t, unformattedFixture)
 	project.Git(t, "switch", "-q", "-c", "topic")
 	project.Commit(t)
 
@@ -189,7 +271,7 @@ func TestHook_ShouldNotSendTheViolationsOfOldCode(t *testing.T) {
 func TestHook_ShouldNameTheLintThatDidNotRunNextToAFailure(t *testing.T) {
 	t.Parallel()
 	clitest.SkipWithSystemGolangci(t)
-	h := newHarness(t, clitest.Changed(t, "unformatted"), "nowaiver.md")
+	h := newHarness(t, clitest.Changed(t, unformattedFixture), "nowaiver.md")
 
 	got := h.stop(t, "s1")
 
@@ -233,7 +315,7 @@ func TestHook_ShouldSayWhenItCouldNotCheck(t *testing.T) {
 			if tt.config == "nowaiver.md" {
 				clitest.SkipWithSystemGolangci(t)
 			}
-			h := newHarness(t, clitest.Changed(t, "formatted"), tt.config)
+			h := newHarness(t, clitest.Changed(t, formattedFixture), tt.config)
 
 			got := h.stop(t, "s1", tt.args...)
 
@@ -274,6 +356,17 @@ func (h harness) stop(t *testing.T, session string, args ...string) answer {
 		require.NoError(t, json.Unmarshal([]byte(result.Stdout), &got), result.Stdout)
 	}
 	return got
+}
+
+func (h harness) begin(t *testing.T, source string) {
+	t.Helper()
+	result := clitest.Run(t, clitest.Command{
+		Args:  []string{"hook"},
+		Env:   h.env,
+		Stdin: fmt.Sprintf(`{"hook_event_name":"SessionStart","source":%q,"session_id":"s1","cwd":%q}`, source, h.root),
+	})
+	require.Equal(t, 0, result.Exit, result.Stderr)
+	require.Empty(t, result.Stdout)
 }
 
 func (h harness) edit(t *testing.T) {

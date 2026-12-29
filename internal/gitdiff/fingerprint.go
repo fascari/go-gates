@@ -8,15 +8,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 func (r Repo) Fingerprint(ctx context.Context) (string, error) {
-	top, err := r.git(ctx, "rev-parse", "--show-toplevel")
+	top, err := r.Top(ctx)
 	if err != nil {
-		return "", fmt.Errorf("finding the top of the work tree: %w", err)
+		return "", err
 	}
-	whole := Open(strings.TrimSuffix(top, "\n"), r.program)
+	whole := Open(top, r.program)
 	hash := sha256.New()
 	commands := [][]string{
 		{"rev-parse", head},
@@ -33,10 +32,7 @@ func (r Repo) Fingerprint(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("listing untracked files: %w", err)
 	}
-	names := strings.FieldsFunc(untracked, func(r rune) bool {
-		return r == 0
-	})
-	for _, name := range names {
+	for _, name := range namesIn(untracked) {
 		if err := addFile(hash, whole.dir, name); err != nil {
 			return "", err
 		}

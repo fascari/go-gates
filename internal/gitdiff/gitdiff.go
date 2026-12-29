@@ -91,31 +91,39 @@ func exitedWith(err error, code int) bool {
 
 // ChangedFiles names removed files too, so a caller that reads them checks that they exist.
 func (r Repo) ChangedFiles(ctx context.Context, base string) ([]string, error) {
-	against := []string{head}
-	if base != "" {
-		against = []string{"--merge-base", base}
+	if base == "" {
+		return r.changed(ctx, head)
 	}
-	args := slices.Concat(
-		[]string{"diff", "--relative", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--diff-filter=ADMRT"},
-		against,
-	)
-	tracked, err := r.git(ctx, args...)
+	return r.changed(ctx, "--merge-base", base)
+}
+
+func (r Repo) changed(ctx context.Context, against ...string) ([]string, error) {
+	tracked, err := r.diffNames(ctx, against...)
 	if err != nil {
-		return nil, fmt.Errorf("listing changed files: %w", err)
+		return nil, err
 	}
 	untracked, err := r.git(ctx, "ls-files", "-z", "--others", "--exclude-standard")
 	if err != nil {
 		return nil, fmt.Errorf("listing untracked files: %w", err)
 	}
-	var files []string
-	names := strings.SplitSeq(tracked+untracked, "\x00")
-	for name := range names {
-		if name != "" {
-			files = append(files, name)
-		}
-	}
+	files := slices.Concat(tracked, namesIn(untracked))
 	slices.Sort(files)
 	return slices.Compact(files), nil
+}
+
+func (r Repo) diffNames(ctx context.Context, against ...string) ([]string, error) {
+	flags := []string{"diff", "--relative", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--diff-filter=ADMRT"}
+	out, err := r.git(ctx, slices.Concat(flags, against)...)
+	if err != nil {
+		return nil, fmt.Errorf("listing changed files: %w", err)
+	}
+	return namesIn(out), nil
+}
+
+func namesIn(out string) []string {
+	return strings.FieldsFunc(out, func(r rune) bool {
+		return r == 0
+	})
 }
 
 func (r Repo) AddedLines(ctx context.Context, base, file string) (Lines, error) {

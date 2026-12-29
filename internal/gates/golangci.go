@@ -62,6 +62,12 @@ func (c *checker) golangciGate(ctx context.Context) {
 	title := "lint (golangci-lint, " + cfg.label + ")"
 	out, err := c.capture(ctx, c.golangci, c.golangciArgs(cfg)...)
 	out = strings.ReplaceAll(out, c.root+string(filepath.Separator), "")
+	if c.isNarrowed && exitedWith(err, exitIssuesFound) {
+		// The linter reads whole packages, so it also finds what others left in the files next to the change.
+		if out = strings.Join(gatedLines(out, c.files), "\n"); out == "" {
+			err = nil
+		}
+	}
 	switch {
 	case err == nil:
 		c.rep.pass(title)

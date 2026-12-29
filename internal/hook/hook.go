@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/fascari/go-gates/internal/gates"
+	"github.com/fascari/go-gates/internal/gitdiff"
 )
 
 const (
@@ -21,6 +22,8 @@ const (
 
 	maxBlocks    = 3
 	maxInputSize = 1 << 20
+
+	eventSessionStart = "SessionStart"
 )
 
 var (
@@ -41,6 +44,8 @@ type (
 		SessionID      string `json:"session_id"`
 		Cwd            string `json:"cwd"`
 		StopHookActive *bool  `json:"stop_hook_active"`
+		Name           string `json:"hook_event_name"`
+		Source         string `json:"source"`
 	}
 )
 
@@ -85,7 +90,13 @@ func answerWithin(ctx context.Context, timeout time.Duration, env Env) (reply an
 	}()
 	ctx, cancel := context.WithTimeoutCause(ctx, timeout, errTimeout)
 	defer cancel()
-	reply, err := decide(ctx, receive(ctx, env.Stdin), env.Assets)
+	in := receive(ctx, env.Stdin)
+	if in.Name == eventSessionStart {
+		// The answer of a session start goes to the agent, so a failure is left for the stop, which checks everything.
+		_ = begin(ctx, in)
+		return answer{}
+	}
+	reply, err := decide(ctx, in, env.Assets)
 	switch {
 	case ctx.Err() != nil:
 		return notVerified(context.Cause(ctx))
@@ -125,12 +136,28 @@ func readEvent(stdin io.Reader) event {
 	return in
 }
 
+func begin(ctx context.Context, in event) error {
+	if !in.beginsSession() {
+		return nil
+	}
+	start, isAdopted, err := gates.Snapshot(ctx, workingDir(in.Cwd))
+	if err != nil || !isAdopted {
+		return err
+	}
+	return rememberStart(in.SessionID, start)
+}
+
 func decide(ctx context.Context, in event, assets gates.Assets) (answer, error) {
 	root, found, err := moduleRoot(in.Cwd)
 	if err != nil || !found {
 		return answer{}, err
 	}
-	project, hasWork, err := gates.Open(ctx, root, assets)
+	project, hasWork, err := gates.Open(ctx, root, gates.Setup{
+		Assets: assets,
+		StartOf: func(top string) (gitdiff.Snapshot, bool) {
+			return startOf(in.SessionID, top)
+		},
+	})
 	if err != nil || !hasWork {
 		return answer{}, err
 	}
@@ -210,11 +237,15 @@ func recordUnlessMoved(ctx context.Context, project gates.Project, store store, 
 	return store.recordPass(passed)
 }
 
-func moduleRoot(cwd string) (string, bool, error) {
+func workingDir(cwd string) string {
 	if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
-		cwd = "."
+		return "."
 	}
-	dir, err := filepath.Abs(cwd)
+	return cwd
+}
+
+func moduleRoot(cwd string) (string, bool, error) {
+	dir, err := filepath.Abs(workingDir(cwd))
 	if err != nil {
 		return "", false, fmt.Errorf("finding the working directory: %w", err)
 	}

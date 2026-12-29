@@ -10,10 +10,21 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
+	"strconv"
 	"time"
+
+	"github.com/fascari/go-gates/internal/gitdiff"
 )
 
 type (
+	StartOf func(top string) (gitdiff.Snapshot, bool)
+
+	Setup struct {
+		Assets  Assets
+		StartOf StartOf
+	}
+
 	Project struct {
 		checker *checker
 	}
@@ -26,14 +37,15 @@ type (
 	}
 )
 
-func Open(ctx context.Context, root string, assets Assets) (Project, bool, error) {
+func Open(ctx context.Context, root string, setup Setup) (Project, bool, error) {
 	c := &checker{
 		began: time.Now(),
 		opts: options{
 			root:      root,
 			rootGiven: true,
 		},
-		assets: assets,
+		assets:  setup.Assets,
+		startOf: setup.StartOf,
 	}
 	if err := c.openRoot(); err != nil {
 		return Project{}, false, err
@@ -107,7 +119,8 @@ func (p Project) Fingerprint(ctx context.Context) (string, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
-	sum := sha256.Sum256(fmt.Appendf(nil, "%q", []string{c.root, base, tree, program, lint, c.configText}))
+	parts := []string{c.root, base, tree, program, lint, c.configText, strconv.FormatBool(c.isNarrowed)}
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q", slices.Concat(parts, c.names)))
 	return hex.EncodeToString(sum[:]), nil
 }
 

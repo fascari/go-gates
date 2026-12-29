@@ -40,22 +40,31 @@ type (
 )
 
 func openStore(session, root string) (store, error) {
+	passes, err := cacheDir("passes")
+	if err != nil {
+		return store{}, err
+	}
+	sessions, err := cacheDir("sessions")
+	if err != nil {
+		return store{}, err
+	}
+	return store{
+		passes:  passes,
+		journal: filepath.Join(sessions, nameOf(session, root)),
+	}, nil
+}
+
+func cacheDir(name string) (string, error) {
 	cache, err := os.UserCacheDir()
 	if err != nil {
-		return store{}, fmt.Errorf("finding the cache directory: %w", err)
+		return "", fmt.Errorf("finding the cache directory: %w", err)
 	}
-	dir := filepath.Join(cache, "go-gates", "hook")
-	opened := store{
-		passes:  filepath.Join(dir, "passes"),
-		journal: filepath.Join(dir, "sessions", nameOf(session, root)),
+	dir := filepath.Join(cache, "go-gates", "hook", name)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("creating the hook cache: %w", err)
 	}
-	for _, path := range []string{opened.passes, filepath.Dir(opened.journal)} {
-		if err := os.MkdirAll(path, 0o700); err != nil {
-			return store{}, fmt.Errorf("creating the hook cache: %w", err)
-		}
-		dropOld(path)
-	}
-	return opened, nil
+	dropOld(dir)
+	return dir, nil
 }
 
 func nameOf(parts ...string) string {

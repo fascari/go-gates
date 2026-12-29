@@ -58,6 +58,8 @@ type (
 		adopted    bool
 		began      time.Time
 		golangci   string
+		startOf    StartOf
+		isNarrowed bool
 
 		unbuildable       unbuildable
 		unbuildableTagged unbuildable
@@ -139,6 +141,13 @@ func (c *checker) setUp(ctx context.Context) error {
 }
 
 func (c *checker) openRoot() error {
+	if err := c.openRepo(); err != nil {
+		return err
+	}
+	return c.requireModule()
+}
+
+func (c *checker) openRepo() error {
 	absolute, err := filepath.Abs(c.opts.root)
 	if err != nil {
 		return fmt.Errorf("cannot use --root %s: %w", c.opts.root, err)
@@ -151,7 +160,7 @@ func (c *checker) openRoot() error {
 	exe, _ := os.Executable()
 	c.env = withToolDirs(beforeToolchainSwitch(os.Environ(), exe), systemToolDirs())
 	c.repo = gitdiff.Open(root, c.resolve("git"))
-	return c.requireModule()
+	return nil
 }
 
 func (c *checker) validateScope(ctx context.Context) error {
@@ -232,6 +241,7 @@ func (c *checker) scope(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	names = c.narrow(ctx, names)
 	c.names = names
 	c.files = existingGoFiles(c.root, names)
 	c.pkgs = packagesOf(c.files)
